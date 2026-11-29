@@ -5,7 +5,6 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { createDb } from "../src/db/client.js";
 import { migrateDb } from "../src/db/migrate.js";
-import { insertUser } from "../src/db/repositories/users.js";
 
 const SOURCE_MIGRATIONS_DIR = fileURLToPath(new URL("../drizzle", import.meta.url));
 const JOURNAL_PATH = path.join(SOURCE_MIGRATIONS_DIR, "meta", "_journal.json");
@@ -55,20 +54,11 @@ describe("rbac schema", () => {
     const handle = createDb(":memory:");
     try {
       migrateDb(handle.db, { migrationsFolder: makePreRbacMigrationsDir(root) });
-      insertUser(handle.db, {
-        id: "user-legacy-member",
-        username: "legacy-member",
-        passwordHash: "$argon2id$fake",
-        role: "user",
-        createdAt: Date.now(),
-      });
-      insertUser(handle.db, {
-        id: "user-legacy-admin",
-        username: "legacy-admin",
-        passwordHash: "$argon2id$fake",
-        role: "admin",
-        createdAt: Date.now(),
-      });
+      const insertLegacyUser = handle.sqlite.prepare(
+        "INSERT INTO users (id, username, password_hash, role, status, created_at) VALUES (?, ?, ?, ?, 'active', ?)",
+      );
+      insertLegacyUser.run("user-legacy-member", "legacy-member", "$argon2id$fake", "user", Date.now());
+      insertLegacyUser.run("user-legacy-admin", "legacy-admin", "$argon2id$fake", "admin", Date.now());
       handle.sqlite
         .prepare(
           `INSERT INTO query_audit

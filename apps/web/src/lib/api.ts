@@ -547,6 +547,16 @@ export function logout(): Promise<{ ok: boolean }> {
   return apiRequest("/api/auth/logout", { method: "POST" });
 }
 
+export function changePassword(input: {
+  currentPassword: string;
+  newPassword: string;
+}): Promise<{ ok: boolean }> {
+  return apiRequest("/api/auth/password", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
 export function listConversations(
   params: { q?: string; before?: string } = {},
 ): Promise<{
@@ -1472,6 +1482,61 @@ export function updateAdminUser(
   return apiRequest(`/api/admin/users/${id}`, {
     method: "PATCH",
     body: JSON.stringify(input),
+  });
+}
+
+export interface ResetAdminUserPasswordResponse {
+  user: AdminUser;
+  temporaryPassword: string;
+  generated: boolean;
+}
+
+export function resetAdminUserPassword(
+  id: string,
+  input: { password?: string } = {},
+): Promise<ResetAdminUserPasswordResponse> {
+  return apiRequest(`/api/admin/users/${id}/reset-password`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export interface ImportedAdminUserRecord {
+  row: number;
+  id: string;
+  username: string;
+  displayName: string | null;
+  role: "admin" | "user";
+  roles: string[];
+  departments: string[];
+  initialPassword: string;
+  passwordGenerated: boolean;
+}
+
+export interface ImportAdminUsersResponse {
+  summary: {
+    total: number;
+    created: number;
+    skipped: number;
+    failed: number;
+  };
+  created: ImportedAdminUserRecord[];
+  skipped: Array<{ row: number; username: string; reason: string }>;
+  errors: Array<{ row: number; username?: string; reason: string }>;
+}
+
+export function importAdminUsers(input: {
+  file: File;
+  defaultPassword?: string;
+}): Promise<ImportAdminUsersResponse> {
+  const formData = new FormData();
+  formData.append("file", input.file);
+  if (input.defaultPassword?.trim()) {
+    formData.append("defaultPassword", input.defaultPassword.trim());
+  }
+  return apiRequest("/api/admin/users/import", {
+    method: "POST",
+    body: formData,
   });
 }
 

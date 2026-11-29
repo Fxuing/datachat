@@ -1,7 +1,7 @@
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { runEventSchema, type RunEvent } from "@datachat/shared";
-import { beforeEach, describe, expect, it } from "vitest";
-import { bridgeSessionEvents } from "../src/agent/event-bridge.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { bridgeSessionEvents, DEFAULT_DELTA_FLUSH_MS } from "../src/agent/event-bridge.js";
 import { createDb, type Db } from "../src/db/client.js";
 import { migrateDb } from "../src/db/migrate.js";
 import { createConversation } from "../src/db/repositories/conversations.js";
@@ -64,7 +64,7 @@ function stored() {
 
 describe("bridgeSessionEvents", () => {
   it("persists text/thinking deltas with increasing seq", () => {
-    const { session, emitted } = setup();
+    const { session, emitted, bridge } = setup();
 
     send(session, {
       type: "message_update",
@@ -74,6 +74,7 @@ describe("bridgeSessionEvents", () => {
       type: "message_update",
       assistantMessageEvent: { type: "thinking_delta", delta: "思考中" },
     });
+    bridge.stop();
 
     const rows = stored();
     expect(rows.map((row) => row.event.type)).toEqual(["text_delta", "thinking_delta"]);
@@ -153,13 +154,13 @@ describe("bridgeSessionEvents", () => {
     const rows = stored();
     expect(rows.map((row) => row.event.type)).toEqual([
       "thinking_delta",
-      "thinking_delta",
       "thinking",
       "assistant_message",
       "usage",
       "run_end",
     ]);
-    expect(rows[2]?.event.payload).toEqual({
+    expect(rows[0]?.event.payload).toEqual({ text: "先确认表结构，再统计。" });
+    expect(rows[1]?.event.payload).toEqual({
       content: "先确认表结构，再统计。",
       segments: ["先确认表结构，再统计。"],
     });
@@ -429,7 +430,7 @@ describe("bridgeSessionEvents", () => {
       }),
     ).not.toThrow();
     expect(session.listenerCount).toBe(1);
-    bridge.stop();
+    expect(() => bridge.stop()).not.toThrow();
     expect(session.listenerCount).toBe(0);
   });
 
@@ -444,6 +445,119 @@ describe("bridgeSessionEvents", () => {
       tokens: 32_000,
       contextWindow: 128_000,
       percent: 25,
+    });
+  });
+
+  describe("delta coalescing", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("coalesces same-type deltas within the flush window and preserves monotonic seq", () => {
+      vi.useFakeTimers();
+      const { session, emitted, bridge } = setup();
+
+      send(session, {
+        type: "message_update",
+        assistantMessageEvent: { type: "text_delta", delta: "你" },
+      });
+      send(session, {
+        type: "message_update",
+        assistantMessageEvent: { type: "text_delta", delta: "好，" },
+      });
+      send(session, {
+        type: "message_update",
+        assistantMessageEvent: { type: "text_delta", delta: "世界" },
+      });
+
+      expect(stored()).toHaveLength(0);
+      expect(emitted).toHaveLength(0);
+
+      vi.advanceTimersByTime(DEFAULT_DELTA_FLUSH_MS);
+
+      const rows = stored();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toEqual({
+        seq: 1,
+        event: { type: "text_delta", payload: { text: "你好，世界" } },
+      });
+      expect(emitted.map((event) => event.seq)).toEqual([1]);
+      expect(vi.getTimerCount()).toBe(0);
+
+      send(session, {
+        type: "message_update",
+        assistantMessageEvent: { type: "text_delta", delta: "！" },
+      });
+      vi.advanceTimersByTime(DEFAULT_DELTA_FLUSH_MS);
+      expect(stored().map((row) => row.seq)).toEqual([1, 2]);
+      expect(emitted.map((event) => event.seq)).toEqual([1, 2]);
+      bridge.stop();
+    });
+
+    it("flushes immediately once coalesced delta reaches 512 chars", () => {
+      vi.useFakeTimers();
+      const { session, bridge } = setup();
+      const chunk = "a".repeat(300);
+
+      send(session, {
+        type: "message_update",
+        assistantMessageEvent: { type: "text_delta", delta: chunk },
+      });
+      expect(stored()).toHaveLength(0);
+
+      send(session, {
+        type: "message_update",
+        assistantMessageEvent: { type: "text_delta", delta: chunk },
+      });
+      const rows = stored();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.event.payload).toEqual({ text: chunk + chunk });
+      expect(vi.getTimerCount()).toBe(0);
+      bridge.stop();
+    });
+
+    it("flushes buffered delta before a non-delta event", () => {
+      vi.useFakeTimers();
+      const { session, bridge } = setup();
+
+      send(session, {
+        type: "message_update",
+        assistantMessageEvent: { type: "thinking_delta", delta: "先分析" },
+      });
+      expect(stored()).toHaveLength(0);
+
+      send(session, {
+        type: "tool_execution_start",
+        toolCallId: "call-1",
+        toolName: "db_schema",
+        args: {},
+      });
+
+      const rows = stored();
+      expect(rows.map((row) => row.event.type)).toEqual(["thinking_delta", "tool_start"]);
+      expect(rows.map((row) => row.seq)).toEqual([1, 2]);
+      expect(vi.getTimerCount()).toBe(0);
+      bridge.stop();
+    });
+
+    it("flushes remaining delta and clears timers on stop()", () => {
+      vi.useFakeTimers();
+      const { session, bridge } = setup();
+
+      send(session, {
+        type: "message_update",
+        assistantMessageEvent: { type: "text_delta", delta: "tail" },
+      });
+      expect(vi.getTimerCount()).toBe(1);
+      expect(stored()).toHaveLength(0);
+
+      bridge.stop();
+      bridge.stop();
+
+      expect(vi.getTimerCount()).toBe(0);
+      expect(stored()).toEqual([
+        { seq: 1, event: { type: "text_delta", payload: { text: "tail" } } },
+      ]);
     });
   });
 });

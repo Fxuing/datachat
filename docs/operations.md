@@ -80,7 +80,8 @@ docker compose up -d
 
 部署要点：
 
-- 数据（SQLite、artifact、skills、Pi 会话、上传文件 SQLite）保存在命名卷 `datachat-data`（容器内 `/data`）。
+- 数据（SQLite、artifact、skills、Pi 会话、上传文件 SQLite）保存在命名卷 `datachat-data`（容器内 `/data`）。**请务必挂载在宿主机本地盘或块存储云盘上，切勿挂载 NFS / EFS / SMB 等网络共享文件系统**，否则 SQLite WAL 文件锁可能失效并引发库损坏。
+- 长期生产运行建议配置 `RETENTION_SWEEP_HOURS`（例如 `24`）配合「管理 → 运维」的数据保留天数，定期清理过期会话与审计日志并做好 `ops:backup` 定时备份。
 - `deploy/nginx.conf` 已为 SSE 关闭缓冲并设置 3600s 读超时，`client_max_body_size` 为 `25m`（适配单文件 ≤ 20 MB 上传）。
 - 通过 IP + HTTP 访问时，`APP_ORIGIN` 必须包含完整协议、IP 与端口（如 `http://192.168.1.10:5173`）。
 

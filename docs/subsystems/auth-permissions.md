@@ -7,19 +7,23 @@
 | 部分 | 职责 | 源码 |
 | --- | --- | --- |
 | 会话 cookie | 签名/校验 `dc_session`；过期/续期 | [`jwt.ts`](../../apps/server/src/auth/jwt.ts) |
-| 登录 | 校验密码、签发 cookie、限流 | [`routes/auth.ts`](../../apps/server/src/routes/auth.ts)、[`password.ts`](../../apps/server/src/auth/password.ts) |
-| 守卫 | `authenticate`、`requirePermission`、`requireAdmin` | [`guard.ts`](../../apps/server/src/auth/guard.ts) |
+| 登录 | 校验密码、签发 cookie、限流、自助改密 | [`routes/auth.ts`](../../apps/server/src/routes/auth.ts)、[`password.ts`](../../apps/server/src/auth/password.ts) |
+| 守卫 | `authenticate`（含 `token_version` 校验）、`requirePermission`、`requireAdmin` | [`guard.ts`](../../apps/server/src/auth/guard.ts) |
 | 访问解析 | 部门授权（向下继承）+ 个人特例直授取并集；admin 绕过 | [`access.ts`](../../apps/server/src/auth/access.ts) |
 | 权限清单 | 共享权限字符串/标签 | [`permissions.ts`](../../packages/shared/src/permissions.ts) |
-| 角色/用户/部门管理 | 角色（纯功能权限）、分配、数据源统一授权、用户部门 | [`routes/admin-roles.ts`](../../apps/server/src/routes/admin-roles.ts)、[`admin-users.ts`](../../apps/server/src/routes/admin-users.ts)、[`admin-departments.ts`](../../apps/server/src/routes/admin-departments.ts) |
+| 角色/用户/部门管理 | 角色（纯功能权限）、用户创建/导入/密码重置、数据源统一授权、用户部门 | [`routes/admin-roles.ts`](../../apps/server/src/routes/admin-roles.ts)、[`admin-users.ts`](../../apps/server/src/routes/admin-users.ts)、[`user-import.ts`](../../apps/server/src/services/user-import.ts)、[`admin-departments.ts`](../../apps/server/src/routes/admin-departments.ts) |
 | 公开分享 | 匿名 token + 只读投影 | [`shares.ts`](../../apps/server/src/services/shares.ts) |
 
 `users.role = "admin"` 是系统管理员标志。权限与数据正交：自定义角色只授予**功能权限**（多角色叠加，无角色用户回退到内置成员预设），不再授予数据源访问权（`role_datasource_grants` 已在迁移 0016 移除）。数据源访问权是**部门授权（沿部门树向下继承）与个人特例直授（`datasource_grants`）的并集**，在数据源管理页的「授权」弹窗中统一配置（`GET/PUT /api/admin/datasources/:id/grants`）；部门页只读展示可访问数据源。`resolveUserAccess` 同时返回 `departmentIds`（所属部门子树并集，admin 为 null），供行级数据权限使用；数据边界见 [部门与行级数据权限](data-scope.md)。
 
 ## 请求路径
 
-1. `authenticate` 读取 `dc_session`，校验签名，然后**从 SQLite 重新读取用户**。即使用户已被禁用/删除但 JWT 仍然有效，也会被拒绝。
+1. `authenticate` 读取 `dc_session`，校验签名，然后**从 SQLite 重新读取用户**。即使用户已被禁用/删除、或 `token_version` 已因改密/管理员重置而递增，即使 JWT 仍在有效期内，也会被立即拒绝（`401 AUTH_REQUIRED`）。
 2. 设置 `request.user` 和 `request.access`；`resolveUserAccess` 计算权限和允许的数据源 id。不信任 token 里的角色/状态。
+3. 密码生命周期与批量导入：
+   - 用户自助修改密码（`POST /api/auth/password`）：校验当前密码后更新 `password_hash` 并递增 `token_version`，同时为当前请求签发新 cookie（当前浏览器保持登录，其他设备旧会话立即失效）；当前密码错误返回 `400 INVALID_PASSWORD`（不返回 401 以避免误登出）。
+   - 管理员重置密码（`POST /api/admin/users/:id/reset-password` 及 `PATCH /api/admin/users/:id` 携带新密码）：递增目标用户的 `token_version` 令其全部在线会话立即失效；专用重置端点支持自动生成随机密码并在响应中一次性返回明文（严禁写入审计日志）。
+   - 管理员批量导入（`POST /api/admin/users/import`）：支持 `.csv` / `.xlsx`（单次 ≤ 200 行、文件 ≤ 2 MB），在 `user-import.ts` 中解析用户名、显示名称、初始密码、系统角色、功能角色与部门编码（仅管理员或具备 `admin.departments` 权限时允许分配部门），已存在用户名按跳过处理、非法行记入失败明细。
 3. `requirePermission(permission)` 先调用 `authenticate`，再检查 `request.access.permissions`；失败返回 `403 PERMISSION_DENIED`，并带上缺失的权限。
 4. 路由/服务检查资源归属和数据源授权。访问其他用户的资源返回 `404`，不是 `403`（不泄露资源是否存在）。
 5. Agent 工具从会话上下文中拿 `userId`/`datasourceId`，不从模型参数里拿，并在查询前重新检查权限。排队中或定时运行的 run 在执行时重新解析权限。

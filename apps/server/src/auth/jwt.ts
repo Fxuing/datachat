@@ -5,6 +5,7 @@ export interface SessionPayload {
   sub: string;
   username: string;
   role: UserRole;
+  tv?: number;
 }
 
 export function createSessionSigner(secret: string) {
@@ -12,7 +13,11 @@ export function createSessionSigner(secret: string) {
 
   return {
     sign(payload: SessionPayload): Promise<string> {
-      return new SignJWT({ username: payload.username, role: payload.role })
+      return new SignJWT({
+        username: payload.username,
+        role: payload.role,
+        tv: payload.tv ?? 0,
+      })
         .setProtectedHeader({ alg: "HS256" })
         .setSubject(payload.sub)
         .setIssuedAt()
@@ -27,6 +32,7 @@ export function createSessionSigner(secret: string) {
         sub: payload.sub,
         username: typeof payload.username === "string" ? payload.username : "",
         role: payload.role,
+        tv: typeof payload.tv === "number" ? payload.tv : 0,
       };
     },
   };

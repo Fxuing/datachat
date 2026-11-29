@@ -1,14 +1,14 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { eq } from "drizzle-orm";
-import { loginSchema } from "@datachat/shared";
+import { changePasswordSchema, loginSchema } from "@datachat/shared";
 import type { AppConfig } from "../config.js";
 import type { Db } from "../db/client.js";
 import { users } from "../db/schema.js";
-import { findUserByUsername, toPublicUser } from "../db/repositories/users.js";
+import { findUserById, findUserByUsername, toPublicUser } from "../db/repositories/users.js";
 import { listRolesForUser } from "../db/repositories/roles.js";
 import { listUserDepartments, listUserDepartmentRows } from "../db/repositories/departments.js";
 import { resolveUserAccess } from "../auth/access.js";
-import { verifyPassword } from "../auth/password.js";
+import { hashPassword, verifyPassword } from "../auth/password.js";
 import { SESSION_COOKIE } from "../auth/guard.js";
 import type { SessionSigner } from "../auth/jwt.js";
 import { safeRecordAuditEvent } from "../services/audit.js";
@@ -25,6 +25,26 @@ export interface AuthRouteOptions {
  */
 const DUMMY_PASSWORD_HASH =
   "$argon2id$v=19$m=19456,t=2,p=1$NysYmsmDtseTJhNPHSzxyg$2dP3ZASJhU4UT7T2Qf3Hc4OxO+3iD9MbbBwMVco2e3k";
+
+function setSessionCookie(
+  reply: FastifyReply,
+  config: AppConfig,
+  request: FastifyRequest,
+  token: string,
+): void {
+  const secure =
+    config.cookieSecure ??
+    (config.appOrigins.length > 0
+      ? config.appOrigins.every((origin) => origin.startsWith("https://"))
+      : request.protocol === "https");
+  reply.setCookie(SESSION_COOKIE, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure,
+    path: "/",
+    maxAge: 12 * 60 * 60,
+  });
+}
 
 export async function authRoutes(app: FastifyInstance, opts: AuthRouteOptions): Promise<void> {
   const { config, db, signer } = opts;
@@ -57,7 +77,12 @@ export async function authRoutes(app: FastifyInstance, opts: AuthRouteOptions): 
         });
         return reply.code(401).send({ error: { code: "AUTH_FAILED", message: "用户名或密码错误" } });
       }
-      const token = await signer.sign({ sub: user.id, username: user.username, role: user.role });
+      const token = await signer.sign({
+        sub: user.id,
+        username: user.username,
+        role: user.role,
+        tv: user.tokenVersion,
+      });
       db.update(users).set({ lastLoginAt: Date.now() }).where(eq(users.id, user.id)).run();
       safeRecordAuditEvent(db, {
         actorUserId: user.id,
@@ -66,18 +91,7 @@ export async function authRoutes(app: FastifyInstance, opts: AuthRouteOptions): 
         targetUserId: user.id,
         ip: request.ip,
       });
-      const secure =
-        config.cookieSecure ??
-        (config.appOrigins.length > 0
-          ? config.appOrigins.every((origin) => origin.startsWith("https://"))
-          : request.protocol === "https");
-      reply.setCookie(SESSION_COOKIE, token, {
-        httpOnly: true,
-        sameSite: "lax",
-        secure,
-        path: "/",
-        maxAge: 12 * 60 * 60,
-      });
+      setSessionCookie(reply, config, request, token);
       return { user: toPublicUser(user) };
     },
   );
@@ -86,6 +100,81 @@ export async function authRoutes(app: FastifyInstance, opts: AuthRouteOptions): 
     reply.clearCookie(SESSION_COOKIE, { path: "/" });
     return { ok: true };
   });
+
+  app.post(
+    "/api/auth/password",
+    {
+      preHandler: app.authenticate,
+      config: { rateLimit: { max: 10, timeWindow: "1 minute" } },
+    },
+    async (request, reply) => {
+      const parsed = changePasswordSchema.safeParse(request.body);
+      if (!parsed.success) {
+        return reply
+          .code(400)
+          .send({ error: { code: "VALIDATION", message: "密码格式不正确，新密码至少 8 个字符" } });
+      }
+      if (parsed.data.currentPassword === parsed.data.newPassword) {
+        return reply
+          .code(400)
+          .send({ error: { code: "VALIDATION", message: "新密码不能与当前密码相同" } });
+      }
+
+      const user = findUserById(db, request.authUser!.id);
+      if (!user || user.status !== "active") {
+        return reply
+          .code(401)
+          .send({ error: { code: "AUTH_REQUIRED", message: "登录已失效，请重新登录" } });
+      }
+
+      const matched = await verifyPassword(user.passwordHash, parsed.data.currentPassword);
+      if (!matched) {
+        safeRecordAuditEvent(db, {
+          actorUserId: user.id,
+          action: "user_update",
+          status: "rejected",
+          targetUserId: user.id,
+          ip: request.ip,
+          detail: {
+            operation: "change_password",
+            username: user.username,
+            reason: "invalid_current_password",
+          },
+        });
+        return reply
+          .code(400)
+          .send({ error: { code: "INVALID_PASSWORD", message: "当前密码不正确" } });
+      }
+
+      const nextPasswordHash = await hashPassword(parsed.data.newPassword);
+      const nextTokenVersion = user.tokenVersion + 1;
+      db.update(users)
+        .set({ passwordHash: nextPasswordHash, tokenVersion: nextTokenVersion })
+        .where(eq(users.id, user.id))
+        .run();
+
+      const token = await signer.sign({
+        sub: user.id,
+        username: user.username,
+        role: user.role,
+        tv: nextTokenVersion,
+      });
+      setSessionCookie(reply, config, request, token);
+
+      safeRecordAuditEvent(db, {
+        actorUserId: user.id,
+        action: "user_update",
+        targetUserId: user.id,
+        ip: request.ip,
+        detail: {
+          operation: "change_password",
+          username: user.username,
+          passwordChanged: true,
+        },
+      });
+      return { ok: true };
+    },
+  );
 
   app.get("/api/auth/me", { preHandler: app.authenticate }, async (request) => {
     const user = request.authUser!;

@@ -10,12 +10,17 @@ export interface UsageTotals {
   cacheWrite: number;
 }
 
+export const DEFAULT_DELTA_FLUSH_MS = 80;
+const MAX_COALESCED_DELTA_CHARS = 512;
+
 export interface EventBridgeInput {
   db: Db;
   runId: string;
   conversationId: string;
   session: AgentSession;
   emit: (event: RunEvent & { seq: number }) => void;
+  /** Coalescing window for text/thinking deltas in ms; 0 flushes synchronously per event. */
+  deltaFlushMs?: number;
 }
 
 export interface EventBridge {
@@ -135,7 +140,20 @@ export function bridgeSessionEvents(input: EventBridgeInput): EventBridge {
   let thinkingSegments: string[] = [""];
   let ended = false;
 
-  const persist = (event: RunEvent): void => {
+  const flushMs = Math.max(0, input.deltaFlushMs ?? DEFAULT_DELTA_FLUSH_MS);
+  let pendingDeltaType: "text_delta" | "thinking_delta" | null = null;
+  let pendingDeltaText = "";
+  let flushTimer: ReturnType<typeof setTimeout> | undefined;
+  let stopped = false;
+
+  const clearFlushTimer = (): void => {
+    if (flushTimer !== undefined) {
+      clearTimeout(flushTimer);
+      flushTimer = undefined;
+    }
+  };
+
+  const persistImmediate = (event: RunEvent): void => {
     try {
       const { seq } = appendRunEvent(input.db, {
         runId: input.runId,
@@ -150,17 +168,60 @@ export function bridgeSessionEvents(input: EventBridgeInput): EventBridge {
     }
   };
 
+  const flushPendingDelta = (): void => {
+    clearFlushTimer();
+    if (!pendingDeltaType || !pendingDeltaText) {
+      pendingDeltaType = null;
+      pendingDeltaText = "";
+      return;
+    }
+    const type = pendingDeltaType;
+    const text = pendingDeltaText;
+    pendingDeltaType = null;
+    pendingDeltaText = "";
+    persistImmediate({ type, payload: { text } });
+  };
+
+  const enqueueDelta = (type: "text_delta" | "thinking_delta", delta: string): void => {
+    if (!delta) return;
+    if (flushMs === 0) {
+      persistImmediate({ type, payload: { text: delta } });
+      return;
+    }
+    if (pendingDeltaType !== null && pendingDeltaType !== type) {
+      flushPendingDelta();
+    }
+    pendingDeltaType = type;
+    pendingDeltaText += delta;
+    if (pendingDeltaText.length >= MAX_COALESCED_DELTA_CHARS) {
+      flushPendingDelta();
+      return;
+    }
+    if (flushTimer === undefined) {
+      flushTimer = setTimeout(() => {
+        flushTimer = undefined;
+        flushPendingDelta();
+      }, flushMs);
+      flushTimer.unref?.();
+    }
+  };
+
+  const persist = (event: RunEvent): void => {
+    flushPendingDelta();
+    persistImmediate(event);
+  };
+
   const handle = (event: AgentSessionEvent): void => {
     switch (event.type) {
       case "message_update": {
         const update = event.assistantMessageEvent;
         if (update.type === "text_delta") {
           streamedText += update.delta;
-          persist({ type: "text_delta", payload: { text: update.delta } });
+          enqueueDelta("text_delta", update.delta);
         } else if (update.type === "thinking_delta") {
           const last = thinkingSegments.length - 1;
           thinkingSegments[last] = `${thinkingSegments[last] ?? ""}${update.delta}`;
-          persist({ type: "thinking_delta", payload: { text: update.delta } });
+          enqueueDelta("thinking_delta", update.delta);
         }
         return;
       }
@@ -317,6 +378,8 @@ export function bridgeSessionEvents(input: EventBridgeInput): EventBridge {
         return;
       }
       case "auto_retry_start": {
+        // Flush any buffered deltas from the failed attempt before emitting retry.
+        flushPendingDelta();
         // A retried attempt starts from scratch: the previous attempt's partial text
         // must not leak into the final assistant message or the live stream.
         streamedText = "";
@@ -394,7 +457,10 @@ export function bridgeSessionEvents(input: EventBridgeInput): EventBridge {
   return {
     usage,
     stop: () => {
+      if (stopped) return;
+      stopped = true;
       unsubscribe();
+      flushPendingDelta();
     },
   };
 }

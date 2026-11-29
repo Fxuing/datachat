@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import ExcelJS from "exceljs";
 import { beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
 import { createDb, type Db } from "../src/db/client.js";
@@ -202,6 +203,196 @@ describe("admin users", () => {
     });
     expect(demoteRoot.statusCode).toBe(403);
     expect(demoteRoot.json().error.code).toBe("PERMISSION_DENIED");
+    await a.close();
+  });
+
+  it("resets another user's password, invalidates their active session, and audits without secrets", async () => {
+    const a = await app();
+
+    // Verify bob's existing session works before reset.
+    const beforeMe = await a.inject({
+      method: "GET",
+      url: "/api/auth/me",
+      cookies: { dc_session: userCookie },
+    });
+    expect(beforeMe.statusCode).toBe(200);
+    const bobId = beforeMe.json().user.id as string;
+
+    // Non-admin cannot reset passwords.
+    const forbidden = await a.inject({
+      method: "POST",
+      url: `/api/admin/users/${bobId}/reset-password`,
+      cookies: { dc_session: userCookie },
+      payload: {},
+    });
+    expect(forbidden.statusCode).toBe(403);
+
+    // Admin cannot reset self via this endpoint.
+    const selfReset = await a.inject({
+      method: "POST",
+      url: `/api/admin/users/${adminId}/reset-password`,
+      cookies: { dc_session: adminCookie },
+      payload: {},
+    });
+    expect(selfReset.statusCode).toBe(409);
+
+    // Auto-generated temporary password.
+    const autoReset = await a.inject({
+      method: "POST",
+      url: `/api/admin/users/${bobId}/reset-password`,
+      cookies: { dc_session: adminCookie },
+      payload: {},
+    });
+    expect(autoReset.statusCode).toBe(200);
+    const tempPass = autoReset.json().temporaryPassword as string;
+    expect(tempPass.length).toBeGreaterThanOrEqual(8);
+    expect(autoReset.json().generated).toBe(true);
+
+    // Bob's old session is immediately rejected.
+    const afterResetMe = await a.inject({
+      method: "GET",
+      url: "/api/auth/me",
+      cookies: { dc_session: userCookie },
+    });
+    expect(afterResetMe.statusCode).toBe(401);
+
+    // Bob can log in with the temporary password; old password fails.
+    const oldLogin = await a.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      payload: { username: "bob", password: "user-pass" },
+    });
+    expect(oldLogin.statusCode).toBe(401);
+
+    const tempLogin = await a.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      payload: { username: "bob", password: tempPass },
+    });
+    expect(tempLogin.statusCode).toBe(200);
+    const bobNewCookie = tempLogin.cookies[0]!.value;
+
+    // PATCH password also invalidates the session.
+    const patchReset = await a.inject({
+      method: "PATCH",
+      url: `/api/admin/users/${bobId}`,
+      cookies: { dc_session: adminCookie },
+      payload: { password: "handover-pass-999" },
+    });
+    expect(patchReset.statusCode).toBe(200);
+
+    const afterPatchMe = await a.inject({
+      method: "GET",
+      url: "/api/auth/me",
+      cookies: { dc_session: bobNewCookie },
+    });
+    expect(afterPatchMe.statusCode).toBe(401);
+
+    const auditDump = JSON.stringify(db.select().from(queryAudit).all());
+    expect(auditDump).not.toContain(tempPass);
+    expect(auditDump).not.toContain("handover-pass-999");
+    await a.close();
+  });
+
+  it("batch imports users from CSV and XLSX with roles, departments, skips, and row errors", async () => {
+    const a = await app();
+    createDepartment(db, { name: "销售部", code: "SALES" });
+
+    const csvBody = [
+      "\uFEFF用户名,显示名称,初始密码,系统角色,功能角色,部门编码",
+      "alice,Alice,,user,成员,SALES",
+      "BOB,Duplicate Bob,pass12345,user,成员,SALES",
+      "x,Too Short,pass12345,user,成员,SALES",
+      "eve,Eve,short,user,成员,SALES",
+      "frank,Frank,frank-pass-123,user,不存在的角色,SALES",
+    ].join("\n");
+
+    const boundary = "----datachatTestBoundary";
+    const multipartPayload = Buffer.concat([
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="users.csv"\r\nContent-Type: text/csv\r\n\r\n`,
+      ),
+      Buffer.from(csvBody, "utf8"),
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+
+    const forbidden = await a.inject({
+      method: "POST",
+      url: "/api/admin/users/import",
+      cookies: { dc_session: userCookie },
+      payload: { csv: csvBody },
+    });
+    expect(forbidden.statusCode).toBe(403);
+
+    const csvRes = await a.inject({
+      method: "POST",
+      url: "/api/admin/users/import",
+      cookies: { dc_session: adminCookie },
+      headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
+      payload: multipartPayload,
+    });
+    expect(csvRes.statusCode).toBe(200);
+    const csvJson = csvRes.json();
+    expect(csvJson.summary).toEqual({ total: 5, created: 1, skipped: 1, failed: 3 });
+    expect(csvJson.created[0]).toMatchObject({
+      row: 2,
+      username: "alice",
+      displayName: "Alice",
+      departments: ["销售部"],
+      passwordGenerated: true,
+    });
+    expect(csvJson.skipped).toEqual([{ row: 3, username: "bob", reason: "用户名已存在" }]);
+    expect(csvJson.errors).toHaveLength(3);
+
+    // Imported user with auto-generated password can log in immediately.
+    const aliceLogin = await a.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      payload: { username: "alice", password: csvJson.created[0].initialPassword },
+    });
+    expect(aliceLogin.statusCode).toBe(200);
+
+    // Also test .xlsx upload with defaultPassword.
+    const wb = new ExcelJS.Workbook();
+    const sheet = wb.addWorksheet("Users");
+    sheet.addRow(["username", "display_name", "departments"]);
+    sheet.addRow(["grace", "Grace", "SALES"]);
+    const xlsxBuffer = Buffer.from(await wb.xlsx.writeBuffer());
+    const xlsxBoundary = "----datachatXlsxBoundary";
+    const xlsxPayload = Buffer.concat([
+      Buffer.from(
+        `--${xlsxBoundary}\r\nContent-Disposition: form-data; name="defaultPassword"\r\n\r\nBatchDefault123\r\n` +
+          `--${xlsxBoundary}\r\nContent-Disposition: form-data; name="file"; filename="users.xlsx"\r\nContent-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\r\n\r\n`,
+      ),
+      xlsxBuffer,
+      Buffer.from(`\r\n--${xlsxBoundary}--\r\n`),
+    ]);
+
+    const xlsxRes = await a.inject({
+      method: "POST",
+      url: "/api/admin/users/import",
+      cookies: { dc_session: adminCookie },
+      headers: { "content-type": `multipart/form-data; boundary=${xlsxBoundary}` },
+      payload: xlsxPayload,
+    });
+    expect(xlsxRes.statusCode).toBe(200);
+    expect(xlsxRes.json().summary).toEqual({ total: 1, created: 1, skipped: 0, failed: 0 });
+    expect(xlsxRes.json().created[0]).toMatchObject({
+      username: "grace",
+      initialPassword: "BatchDefault123",
+      passwordGenerated: false,
+    });
+
+    const graceLogin = await a.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      payload: { username: "grace", password: "BatchDefault123" },
+    });
+    expect(graceLogin.statusCode).toBe(200);
+
+    const auditDump = JSON.stringify(db.select().from(queryAudit).all());
+    expect(auditDump).not.toContain("BatchDefault123");
+    expect(auditDump).not.toContain(csvJson.created[0].initialPassword);
     await a.close();
   });
 });

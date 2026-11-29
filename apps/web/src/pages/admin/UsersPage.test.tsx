@@ -150,6 +150,36 @@ function stubApi() {
     ) {
       return jsonResponse({ departments: [] });
     }
+    if (url === "/api/admin/users/u-bob/reset-password" && method === "POST") {
+      return jsonResponse({
+        user: bob,
+        temporaryPassword: "TempPass9876",
+        generated: true,
+      });
+    }
+    if (url === "/api/admin/users/import" && method === "POST") {
+      return jsonResponse({
+        summary: { total: 2, created: 1, skipped: 1, failed: 0 },
+        created: [
+          {
+            row: 2,
+            id: "u-imported",
+            username: "carol",
+            displayName: "Carol",
+            role: "user",
+            roles: ["成员"],
+            departments: ["销售部"],
+            initialPassword: "ImportedPass12",
+            passwordGenerated: true,
+          },
+        ],
+        skipped: [{ row: 3, username: "bob", reason: "用户名已存在" }],
+        errors: [],
+      });
+    }
+    if (url === "/api/auth/password" && method === "POST") {
+      return jsonResponse({ ok: true });
+    }
     throw new Error(`unexpected request: ${method} ${url}`);
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -440,6 +470,71 @@ describe("UsersPage", () => {
     expect(
       fetchMock.mock.calls.some(([input]) => String(input).includes("departments")),
     ).toBe(false);
+  });
+
+  it("resets another user's password and displays the one-time temporary password", async () => {
+    const browser = userEvent.setup();
+    const fetchMock = stubApi();
+    renderPage();
+
+    await screen.findByText("Bob");
+    expect(within(rowOf("@root")).queryByRole("button", { name: "重置密码" })).not.toBeInTheDocument();
+
+    await browser.click(within(rowOf("Bob")).getByRole("button", { name: "重置密码" }));
+    const dialog = await screen.findByRole("dialog");
+    await browser.click(within(dialog).getByRole("button", { name: "确认重置" }));
+
+    expect(await within(dialog).findByText("TempPass9876")).toBeInTheDocument();
+    expect(within(dialog).getByText(/此密码仅展示一次/)).toBeInTheDocument();
+    expect(requestBody(fetchMock, "/api/admin/users/u-bob/reset-password", "POST")).toEqual({});
+  });
+
+  it("batch imports users from a CSV file and displays results and credential export", async () => {
+    const browser = userEvent.setup();
+    const fetchMock = stubApi();
+    renderPage();
+
+    await screen.findByText("Bob");
+    await browser.click(screen.getByRole("button", { name: "批量导入" }));
+
+    const dialog = await screen.findByRole("dialog");
+    const fileInput = within(dialog).getByLabelText("选择文件（.csv / .xlsx）") as HTMLInputElement;
+    const csvFile = new File(["用户名,显示名称\ncarol,Carol\nbob,Bob"], "users.csv", {
+      type: "text/csv",
+    });
+    await browser.upload(fileInput, csvFile);
+    await browser.click(within(dialog).getByRole("button", { name: "开始导入" }));
+
+    expect(await within(dialog).findByText("成功创建")).toBeInTheDocument();
+    expect(within(dialog).getByText(/第 3 行（@bob）：用户名已存在/)).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "导出初始账号密码（CSV）" })).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(
+        ([input, init]) => String(input) === "/api/admin/users/import" && init?.method === "POST",
+      ),
+    ).toBe(true);
+  });
+
+  it("allows changing own password from the sidebar button", async () => {
+    const browser = userEvent.setup();
+    const fetchMock = stubApi();
+    renderPage();
+
+    await screen.findByText("Bob");
+    await browser.click(screen.getByRole("button", { name: "修改密码" }));
+
+    const dialog = await screen.findByRole("dialog");
+    await browser.type(within(dialog).getByLabelText("当前密码"), "old-pass-123");
+    await browser.type(within(dialog).getByLabelText("新密码"), "new-pass-456");
+    await browser.type(within(dialog).getByLabelText("确认新密码"), "new-pass-456");
+    await browser.click(within(dialog).getByRole("button", { name: "确认修改" }));
+
+    await waitFor(() =>
+      expect(requestBody(fetchMock, "/api/auth/password", "POST")).toEqual({
+        currentPassword: "old-pass-123",
+        newPassword: "new-pass-456",
+      }),
+    );
   });
 });
 

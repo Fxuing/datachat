@@ -5,6 +5,7 @@ import {
   Brain,
   Clock,
   FileText,
+  KeyRound,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -18,6 +19,7 @@ import { logout, type SessionUser } from "../lib/api";
 import { useBranding } from "../lib/branding";
 import { cn } from "../lib/utils";
 import { BrandMark } from "./BrandMark";
+import { ChangePasswordDialog } from "./ChangePasswordDialog";
 import { ThemeToggle } from "./ThemeToggle";
 import { Button } from "./ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "./ui/sheet";
@@ -78,6 +80,7 @@ export function AppShell({
   const queryClient = useQueryClient();
   const branding = useBranding();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [passwordDialogOpen, setPasswordDialogOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(readSidebarCollapsed);
 
   const setCollapsed = (next: boolean) => {
@@ -252,6 +255,19 @@ export function AppShell({
               <Button
                 variant="ghost"
                 size="icon"
+                aria-label="修改密码"
+                onClick={() => setPasswordDialogOpen(true)}
+              >
+                <KeyRound className="h-4 w-4" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="top">修改密码</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
                 aria-label="退出登录"
                 disabled={logoutMutation.isPending}
                 onClick={() => logoutMutation.mutate()}
@@ -367,6 +383,7 @@ export function AppShell({
         )}
         <main className="flex min-h-0 flex-1 flex-col overflow-hidden">{children}</main>
       </div>
+      <ChangePasswordDialog open={passwordDialogOpen} onOpenChange={setPasswordDialogOpen} />
     </div>
   );
 }

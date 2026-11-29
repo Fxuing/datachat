@@ -13,7 +13,7 @@ import {
   toPublicUser,
   type UserRow,
 } from "../db/repositories/users.js";
-import { hashPassword } from "../auth/password.js";
+import { hashPassword, generateTemporaryPassword } from "../auth/password.js";
 import { listGrantedUserIds, replaceGrants } from "../db/repositories/grants.js";
 import { findDatasource } from "../db/repositories/datasources.js";
 import {
@@ -24,6 +24,13 @@ import {
   UnknownRoleError,
 } from "../db/repositories/roles.js";
 import { safeRecordAuditEvent } from "../services/audit.js";
+import {
+  importUsersBatch,
+  parseUserImportBuffer,
+  parseUserImportCsvText,
+  USER_IMPORT_MAX_FILE_BYTES,
+  UserImportError,
+} from "../services/user-import.js";
 import {
   DepartmentError,
   listDepartmentIdsForDatasource,
@@ -50,6 +57,15 @@ const updateUserSchema = z.object({
   displayName: z.string().trim().max(64).nullable().optional(),
   password: z.string().min(8).max(200).optional(),
   roleIds: roleIdsSchema,
+});
+
+const resetPasswordSchema = z.object({
+  password: z.string().min(8).max(200).optional(),
+});
+
+const jsonImportUsersSchema = z.object({
+  csv: z.string().min(1),
+  defaultPassword: z.string().optional(),
 });
 
 const idParamsSchema = z.object({ id: z.string().uuid() });
@@ -205,6 +221,7 @@ export async function adminUserRoutes(app: FastifyInstance, opts: { db: Db }): P
             displayName:
               body.data.displayName === undefined ? target.displayName : body.data.displayName,
             passwordHash: nextPasswordHash,
+            ...(body.data.password ? { tokenVersion: target.tokenVersion + 1 } : {}),
           })
           .where(eq(users.id, target.id))
           .run();
@@ -240,6 +257,130 @@ export async function adminUserRoutes(app: FastifyInstance, opts: { db: Db }): P
       },
     });
     return { user: toAdminUser(db, updated) };
+  });
+
+  app.post(
+    "/api/admin/users/:id/reset-password",
+    { preHandler: usersAdmin },
+    async (request, reply) => {
+      const params = idParamsSchema.safeParse(request.params);
+      const body = resetPasswordSchema.safeParse(request.body ?? {});
+      if (!params.success || !body.success) {
+        return reply
+          .code(400)
+          .send({ error: { code: "VALIDATION", message: "参数不合法，密码至少 8 个字符" } });
+      }
+      const target = findUserById(db, params.data.id);
+      if (!target) {
+        return reply.code(404).send({ error: { code: "NOT_FOUND", message: "用户不存在" } });
+      }
+      if (target.id === request.user?.sub) {
+        return reply.code(409).send({
+          error: {
+            code: "CONFLICT",
+            message: "请通过左下角「修改密码」修改自己的密码",
+          },
+        });
+      }
+
+      const generated = body.data.password === undefined;
+      const temporaryPassword = body.data.password ?? generateTemporaryPassword(12);
+      const nextPasswordHash = await hashPassword(temporaryPassword);
+
+      db.update(users)
+        .set({
+          passwordHash: nextPasswordHash,
+          tokenVersion: target.tokenVersion + 1,
+        })
+        .where(eq(users.id, target.id))
+        .run();
+
+      const updated = findUserById(db, target.id)!;
+      safeRecordAuditEvent(db, {
+        actorUserId: request.authUser?.id ?? null,
+        action: "user_update",
+        targetUserId: updated.id,
+        ip: request.ip,
+        detail: {
+          operation: "reset_password",
+          username: updated.username,
+          passwordChanged: true,
+          generated,
+        },
+      });
+      return {
+        user: toAdminUser(db, updated),
+        temporaryPassword,
+        generated,
+      };
+    },
+  );
+
+  app.post("/api/admin/users/import", { preHandler: usersAdmin }, async (request, reply) => {
+    try {
+      let table: string[][];
+      let defaultPassword: string | undefined;
+
+      if (request.isMultipart()) {
+        let fileName = "";
+        let fileBuffer: Buffer | null = null;
+        for await (const part of request.parts()) {
+          if (part.type === "file") {
+            if (part.fieldname === "file" && !fileBuffer) {
+              fileName = part.filename || "users.csv";
+              fileBuffer = await part.toBuffer();
+              if (part.file.truncated || fileBuffer.length > USER_IMPORT_MAX_FILE_BYTES) {
+                throw new UserImportError("FILE_TOO_LARGE", "导入文件不能超过 2 MB", 400);
+              }
+            } else {
+              await part.toBuffer();
+            }
+          } else if (part.fieldname === "defaultPassword" && typeof part.value === "string") {
+            defaultPassword = part.value;
+          }
+        }
+        if (!fileBuffer) {
+          throw new UserImportError("MISSING_FILE", "请上传 .csv 或 .xlsx 文件", 400);
+        }
+        table = await parseUserImportBuffer(fileName, fileBuffer);
+      } else {
+        const parsed = jsonImportUsersSchema.safeParse(request.body);
+        if (!parsed.success) {
+          return reply.code(400).send({
+            error: { code: "VALIDATION", message: "请上传导入文件或提供 CSV 内容" },
+          });
+        }
+        table = parseUserImportCsvText(parsed.data.csv);
+        defaultPassword = parsed.data.defaultPassword;
+      }
+
+      const allowDepartments =
+        request.authUser?.role === "admin" ||
+        Boolean(request.access?.permissions.has("admin.departments"));
+      const result = await importUsersBatch(db, {
+        table,
+        defaultPassword,
+        allowDepartments,
+      });
+
+      safeRecordAuditEvent(db, {
+        actorUserId: request.authUser?.id ?? null,
+        action: "user_create",
+        ip: request.ip,
+        detail: {
+          operation: "user_import",
+          ...result.summary,
+        },
+      });
+      return result;
+    } catch (error) {
+      if (error instanceof UserImportError) {
+        return reply
+          .code(error.statusCode)
+          .send({ error: { code: error.code, message: error.message } });
+      }
+      throw error;
+    }
   });
 
   app.get(

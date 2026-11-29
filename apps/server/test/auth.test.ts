@@ -227,4 +227,79 @@ describe("auth", () => {
     expect(response.statusCode).toBe(200);
     return { dc_session: response.cookies[0]!.value };
   }
+
+  it("changes own password, keeps current session valid, and invalidates other sessions", async () => {
+    const app = await buildApp({ config, db, enableRateLimit: false });
+    const sessionA = await login(app, "alice", "correct-password");
+    const sessionB = await login(app, "alice", "correct-password");
+
+    const unauth = await app.inject({
+      method: "POST",
+      url: "/api/auth/password",
+      payload: { currentPassword: "correct-password", newPassword: "new-password-123" },
+    });
+    expect(unauth.statusCode).toBe(401);
+
+    const wrong = await app.inject({
+      method: "POST",
+      url: "/api/auth/password",
+      cookies: sessionA,
+      payload: { currentPassword: "wrong-password", newPassword: "new-password-123" },
+    });
+    expect(wrong.statusCode).toBe(400);
+    expect(wrong.json().error.code).toBe("INVALID_PASSWORD");
+
+    const same = await app.inject({
+      method: "POST",
+      url: "/api/auth/password",
+      cookies: sessionA,
+      payload: { currentPassword: "correct-password", newPassword: "correct-password" },
+    });
+    expect(same.statusCode).toBe(400);
+
+    const changed = await app.inject({
+      method: "POST",
+      url: "/api/auth/password",
+      cookies: sessionA,
+      payload: { currentPassword: "correct-password", newPassword: "new-password-123" },
+    });
+    expect(changed.statusCode).toBe(200);
+    expect(changed.json()).toEqual({ ok: true });
+    const refreshedCookie = changed.cookies.find((cookie) => cookie.name === "dc_session")?.value;
+    expect(refreshedCookie).toBeTruthy();
+
+    // Current device's refreshed cookie continues working.
+    const meCurrent = await app.inject({
+      method: "GET",
+      url: "/api/auth/me",
+      cookies: { dc_session: refreshedCookie! },
+    });
+    expect(meCurrent.statusCode).toBe(200);
+
+    // Previous sessions on other devices are immediately invalidated.
+    const meOldA = await app.inject({ method: "GET", url: "/api/auth/me", cookies: sessionA });
+    const meOldB = await app.inject({ method: "GET", url: "/api/auth/me", cookies: sessionB });
+    expect(meOldA.statusCode).toBe(401);
+    expect(meOldB.statusCode).toBe(401);
+
+    // Old password fails; new password succeeds.
+    const oldLogin = await app.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      payload: { username: "alice", password: "correct-password" },
+    });
+    expect(oldLogin.statusCode).toBe(401);
+
+    const newLogin = await app.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      payload: { username: "alice", password: "new-password-123" },
+    });
+    expect(newLogin.statusCode).toBe(200);
+
+    const auditDump = JSON.stringify(db.select().from(queryAudit).all());
+    expect(auditDump).not.toContain("new-password-123");
+    expect(auditDump).not.toContain("correct-password");
+    await app.close();
+  });
 });

@@ -45,7 +45,7 @@ export function registerAuthGuards(app: FastifyInstance, opts: AuthGuardOptions)
     // Roles and status are re-read on every request so demotions, disables and
     // deletions take effect immediately instead of waiting for the 12h JWT TTL.
     const user = findUserById(db, payload.sub);
-    if (!user || user.status !== "active") {
+    if (!user || user.status !== "active" || (payload.tv ?? 0) !== user.tokenVersion) {
       return reply
         .code(401)
         .send({ error: { code: "AUTH_REQUIRED", message: "登录已失效，请重新登录" } });

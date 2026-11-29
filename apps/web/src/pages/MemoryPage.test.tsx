@@ -15,6 +15,7 @@ const memory: MemoryItem = {
 const mocks = vi.hoisted(() => ({
   fetchMe: vi.fn(),
   logout: vi.fn(),
+  changePassword: vi.fn(),
   listConversations: vi.fn(),
   listMemories: vi.fn(),
   createMemory: vi.fn(),

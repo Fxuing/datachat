@@ -10,6 +10,7 @@ export const users = sqliteTable(
     displayName: text("display_name"),
     role: text("role", { enum: ["admin", "user"] }).notNull().default("user"),
     status: text("status", { enum: ["active", "disabled"] }).notNull().default("active"),
+    tokenVersion: integer("token_version").notNull().default(0),
     createdAt: integer("created_at").notNull(),
     lastLoginAt: integer("last_login_at"),
   },
@@ -483,6 +484,7 @@ export const runs = sqliteTable(
   (t) => [
     index("runs_conversation_idx").on(t.conversationId),
     index("runs_conversation_created_idx").on(t.conversationId, t.createdAt),
+    index("runs_created_idx").on(t.createdAt),
     uniqueIndex("runs_retry_of_unique").on(t.retryOfRunId),
   ],
 );
@@ -525,6 +527,7 @@ export const runEvents = sqliteTable(
   (t) => [
     uniqueIndex("run_events_run_seq_unique").on(t.runId, t.seq),
     index("run_events_conversation_seq_idx").on(t.conversationId, t.seq),
+    index("run_events_conversation_created_seq_idx").on(t.conversationId, t.createdAt, t.seq),
   ],
 );
 

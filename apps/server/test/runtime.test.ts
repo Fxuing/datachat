@@ -238,6 +238,27 @@ describe("ConversationRuntime", () => {
     expect(eventTypes(failingRun).at(-1)).toBe("run_end");
     expect(eventTypes(healthyRun).at(-1)).toBe("run_end");
   });
+
+  it("flushes buffered deltas before run_end when prompt throws without agent_end", async () => {
+    const session = new FakeAgentSession();
+    session.prompt.mockImplementation(async () => {
+      session.emit({
+        type: "message_update",
+        assistantMessageEvent: { type: "text_delta", delta: "部分输出" },
+      } as never);
+      throw new Error("upstream reset");
+    });
+
+    const { runtime } = makeRuntime(async () => ({ session: asAgentSession(session) }));
+    const runId = newRun();
+    runtime.enqueue({ runId, content: "hello" });
+
+    await vi.waitFor(() => expect(findRun(db, runId)?.status).toBe("error"));
+    expect(eventTypes(runId)).toEqual(["run_queued", "run_start", "user_message", "text_delta", "run_end"]);
+    const events = listRunEventsAfter(db, runId, 0);
+    expect(JSON.parse(events[3]!.payloadJson)).toEqual({ text: "部分输出" });
+    expect(JSON.parse(events[4]!.payloadJson)).toEqual({ status: "error", error: "upstream reset" });
+  });
 });
 
 describe("RuntimeManager", () => {

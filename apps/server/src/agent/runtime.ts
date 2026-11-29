@@ -304,6 +304,9 @@ export class ConversationRuntime {
       });
 
       await bundle.session.prompt(job.content);
+      // Flush any buffered delta frames before emitting run_end when the session
+      // settles without an explicit agent_end event.
+      bridge.stop();
       this.endRun(
         job.runId,
         this.abortRequested ? "aborted" : "ok",
@@ -311,6 +314,7 @@ export class ConversationRuntime {
         bridge.usage,
       );
     } catch (error) {
+      bridge?.stop();
       const aborted = this.abortRequested || isAbortError(error);
       this.endRun(
         job.runId,

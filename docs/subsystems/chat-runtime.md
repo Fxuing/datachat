@@ -23,7 +23,7 @@
 2. `ConversationRuntime` 发出 `run_queued`，立即返回位置（HTTP 202）。同一会话已有活跃 run 时排队；不同会话可以并行。
 3. 第一轮时，`createConversationSession()` 解析模型、物化技能/资源、构建工具上下文并创建 Pi 会话。该会话会保留给后续轮次。
 4. 每次 prompt 前，runtime 把 `toolContext.runId` 设为当前 run。这样工具写入的 artifact/审计/事件属于本轮，而不是某个被捕获的旧 run。
-5. `EventBridge` 订阅 Pi 事件，把支持的事件映射成 `RunEvent`，逐条追加到 `run_events`，再发布到事件总线。
+5. `EventBridge` 订阅 Pi 事件，把支持的事件映射成 `RunEvent`（对连续 `text_delta` / `thinking_delta` 默认按 80ms / 512 字符短窗口合批），先追加持久化到 `run_events`，再发布到事件总线。
 6. SSE 端点（`GET /api/runs/:id/stream`）校验归属，按 `Last-Event-ID`/`after` 回放事件，然后订阅实时事件。保活消息防止代理关闭空闲连接。
 7. 进入终止状态时，runtime 写入 `runs.status`、`endedAt`、用量/错误，并发出最终的 `run_end`；随后释放队列，并可能触发记忆提取。
 
@@ -32,6 +32,7 @@
 - **每个会话同一时间只有一个活跃 run。** 不要直接调用 `session.prompt()`，也不要为同一会话创建第二个 runtime。
 - **`runId` 是每轮 prompt 的状态。** `AgentToolContext` 跨 run 共享；每次 prompt 前更新它，绝不要在工具工厂里捕获一次。
 - **所有终止路径都必须发出 `run_end`。** 成功、模型错误、工具错误、中止、超时和 dispose 都需要终止事件；否则 UI 会一直显示流式状态。
+- **流式 delta 合批不破坏顺序与完整性。** `EventBridge` 仅合并相邻的同类型 `text_delta` 或 `thinking_delta`（默认 80ms 或 512 字符刷盘，可通过 `deltaFlushMs: 0` 禁用）；在类型切换、任何非 delta 事件（含 `retry`、`tool_start`、`run_end`）持久化前以及 `stop()` 时必须先同步刷盘，保证持久化始终先于实时推送、`seq` 单调且 `run_end` 始终是终止事件。
 - **事件必须可序列化、可回放。** 新事件类型要加入 `packages/shared/src/events.ts`，在 `event-bridge.ts` 映射、持久化，并由 `useRunStream`/UI 处理。其中 `create_excel` 工具完成后映射并持久化 `excel` 事件（仅携带 `excelArtifactId`、`filename`、`sheets` 元数据与 `totalRows`）；`create_report` 完成后映射并持久化 `report` 事件（`{ reportId, title }`），并在 `conversation-service.ts` 回放每轮 `reports` 与 `tool.url`。不要发布只存在于实时的状态。
 - **中止是协作式的。** 路由调用 `runtime.abort`；会话被中止，队列项被移除。还在排队（未活跃）的 run 会立即结束。
 - **会话来源分离。** `conversations.source_kind` 区分 `'datasource'`（`datasource_id` 必非空）与 `'file'`（`datasource_id` 为空，表元数据存于 `conversation_files` / `conversation_file_tables`，数据存于 `DATA_DIR/files/<conversationId>/data.sqlite`）。文件会话不走数据库范围过滤，技能（`skills.ts`）与 MCP（`mcp.ts`）仅加载全局配置；记忆保存/提取在无数据源时归为全局（且跳过临时的 `fact`）。

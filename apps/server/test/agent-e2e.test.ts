@@ -275,7 +275,6 @@ describe("agent chat end to end", () => {
       "run_start",
       "user_message",
       "text_delta",
-      "text_delta",
       "tool_start",
       "tool_end",
       "result",

@@ -39,6 +39,7 @@ const mocks = vi.hoisted(() => ({
   listModels: vi.fn(),
   fetchMe: vi.fn(),
   logout: vi.fn(),
+  changePassword: vi.fn(),
 }));
 
 vi.mock("../lib/api", () => mocks);

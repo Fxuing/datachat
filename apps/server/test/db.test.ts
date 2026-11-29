@@ -129,8 +129,12 @@ const INTEGRITY_INDEXES: Record<string, string[]> = {
   sql_examples: ["sql_examples_datasource_idx", "sql_examples_source_run_idx"],
   user_departments: ["user_departments_department_idx"],
   user_roles: ["user_roles_role_idx"],
-  run_events: ["run_events_conversation_seq_idx", "run_events_run_seq_unique"],
-  runs: ["runs_conversation_idx", "runs_conversation_created_idx"],
+  run_events: [
+    "run_events_conversation_seq_idx",
+    "run_events_conversation_created_seq_idx",
+    "run_events_run_seq_unique",
+  ],
+  runs: ["runs_conversation_idx", "runs_conversation_created_idx", "runs_created_idx"],
   users: ["users_username_nocase_unique"],
 };
 
@@ -243,6 +247,7 @@ describe("database lifecycle", () => {
 
     expect(tableNames(sqlite)).toEqual(expect.arrayContaining(APP_TABLES));
     assertIntegrityIndexes(sqlite);
+    expect(columnNames(sqlite, "users")).toContain("token_version");
     expect(columnNames(sqlite, "datasources")).toContain("options_json");
     expect(columnNames(sqlite, "artifacts")).toEqual(
       expect.arrayContaining(["user_id", "conversation_id"]),
@@ -274,8 +279,11 @@ describe("database lifecycle", () => {
     expect(auditColumns.find((column) => column.name === "datasource_id")?.notnull).toBe(0);
 
     expect(sqlite.pragma("journal_mode", { simple: true })).toBe("wal");
+    expect(sqlite.pragma("synchronous", { simple: true })).toBe(1);
     expect(sqlite.pragma("foreign_keys", { simple: true })).toBe(1);
     expect(sqlite.pragma("busy_timeout", { simple: true })).toBe(5000);
+    expect(sqlite.pragma("cache_size", { simple: true })).toBe(-64000);
+    expect(sqlite.pragma("temp_store", { simple: true })).toBe(2);
     expect(countUsers(db)).toBe(0);
   });
 
@@ -324,8 +332,8 @@ describe("database lifecycle", () => {
     expect(migrateDb(handle.db, { migrationsFolder: v0Dir })).toBe(1);
     insertRawUser(handle.sqlite, { id: "legacy-admin", username: "legacy", role: "admin" });
 
-    expect(migrateDb(handle.db)).toBe(26);
-    expect(migrateDb(handle.db)).toBe(26);
+    expect(migrateDb(handle.db)).toBe(28);
+    expect(migrateDb(handle.db)).toBe(28);
 
     expect(findUserByUsername(handle.db, "legacy")?.id).toBe("legacy-admin");
     expect(indexNames(handle.sqlite)).toContain("users_username_nocase_unique");
@@ -574,5 +582,24 @@ describe("data integrity constraints", () => {
     );
     expect(() => insertConv.run("c3", "u1", "datasource", "ds1", 1, 1)).not.toThrow();
     expect(() => insertConv.run("c4", "u1", "file", null, 1, 1)).not.toThrow();
+  });
+
+  it("uses covering/ordered indexes for conversation event history and ops run ranges", () => {
+    const { sqlite } = openDb();
+
+    const eventPlan = sqlite
+      .prepare(
+        "explain query plan select * from run_events where conversation_id = ? and type != 'thinking_delta' order by created_at desc, seq desc limit 200",
+      )
+      .all("conv-1") as Array<{ detail: string }>;
+    const eventDetails = eventPlan.map((row) => row.detail).join(" | ");
+    expect(eventDetails).toContain("run_events_conversation_created_seq_idx");
+    expect(eventDetails).not.toContain("USE TEMP B-TREE FOR ORDER BY");
+
+    const runsPlan = sqlite
+      .prepare("explain query plan select * from runs where created_at >= ? and created_at < ?")
+      .all(1_000, 2_000) as Array<{ detail: string }>;
+    const runsDetails = runsPlan.map((row) => row.detail).join(" | ");
+    expect(runsDetails).toContain("runs_created_idx");
   });
 });
