@@ -19,6 +19,8 @@ export type AuditAction =
   | "data_scope_change"
   | "data_scope_enable"
   | "skill_change"
+  | "skill_script_run"
+  | "code_analysis_run"
   | "mcp_change"
   | "role_change"
   | "ops";

@@ -6,6 +6,7 @@ import {
   createShare,
   listShares,
   resolveShare,
+  resolveShareImage,
   resolveShareReport,
   revokeShare,
   SHARE_MAX_EXPIRES_IN_DAYS,
@@ -47,6 +48,10 @@ const tokenParamsSchema = z.object({ token: z.string().min(1).max(512) });
 const tokenReportParamsSchema = z.object({
   token: z.string().min(1).max(512),
   reportId: z.string().uuid(),
+});
+const tokenImageParamsSchema = z.object({
+  token: z.string().min(1).max(512),
+  artifactId: z.string().uuid(),
 });
 const listQuerySchema = z
   .object({
@@ -188,5 +193,27 @@ export async function shareRoutes(
       return reply.code(410).send(error(result.code, result.message));
     }
     return result.share;
+  });
+
+  app.get("/api/public/shares/:token/images/:artifactId", async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const params = tokenImageParamsSchema.safeParse(request.params);
+    if (!params.success) {
+      return reply.code(410).send(error("SHARE_GONE", "分享链接已过期或已撤销"));
+    }
+    const result = await resolveShareImage({
+      db: opts.db,
+      artifacts: opts.artifacts,
+      token: params.data.token,
+      artifactId: params.data.artifactId,
+    });
+    if (!result.ok) {
+      return reply.code(410).send(error(result.code, result.message));
+    }
+    return reply
+      .header("Content-Type", "image/png")
+      .header("X-Content-Type-Options", "nosniff")
+      .header("Content-Disposition", "inline")
+      .send(result.buffer);
   });
 }

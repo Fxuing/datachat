@@ -704,6 +704,67 @@ function appendArtifactBlock(
     return;
   }
 
+  const imgEl = artifactEl.querySelector("img");
+  if (imgEl instanceof HTMLImageElement) {
+    const imgTitle = title || imgEl.getAttribute("alt")?.trim() || null;
+    if (imgTitle) {
+      blocks.push(
+        new docx.Paragraph({
+          keepNext: true,
+          spacing: { before: 140, after: 60 },
+          children: [new docx.TextRun({ text: imgTitle, bold: true, size: 20, color: COLOR_INK })],
+        }),
+      );
+    }
+
+    let snapshot: ChartExportSnapshot | null = null;
+    if (imgEl.src.startsWith("data:")) {
+      const attrW = parseSvgNumericAttr(imgEl.getAttribute("width"));
+      const attrH = parseSvgNumericAttr(imgEl.getAttribute("height"));
+      snapshot = {
+        dataUrl: imgEl.src,
+        width: imgEl.naturalWidth || attrW || 640,
+        height: imgEl.naturalHeight || attrH || 400,
+      };
+    } else if (imgEl.complete && imgEl.naturalWidth > 0 && imgEl.naturalHeight > 0 && canUseCanvas2d()) {
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = imgEl.naturalWidth;
+        canvas.height = imgEl.naturalHeight;
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(imgEl, 0, 0);
+          const dataUrl = canvas.toDataURL("image/png");
+          if (dataUrl && dataUrl !== "data:,") {
+            snapshot = { dataUrl, width: imgEl.naturalWidth, height: imgEl.naturalHeight };
+          }
+        }
+      } catch {
+        snapshot = null;
+      }
+    }
+
+    const imgPara = snapshot ? buildImageParagraph(docx, snapshot) : null;
+    if (imgPara) {
+      blocks.push(imgPara);
+    } else {
+      blocks.push(
+        new docx.Paragraph({
+          spacing: { before: 60, after: 120 },
+          children: [
+            new docx.TextRun({
+              text: "（统计图表未能导出为图片）",
+              italics: true,
+              size: 19,
+              color: COLOR_MUTED,
+            }),
+          ],
+        }),
+      );
+    }
+    return;
+  }
+
   appendMutedParagraphsFromContainer(docx, artifactEl, blocks);
 }
 

@@ -21,6 +21,8 @@ import { renderSystemPrompt } from "./prompt.js";
 /** Functional permissions that shape the agent's resource loader. */
 export interface ConversationPermissions {
   skills: boolean;
+  skillScripts?: boolean;
+  codeAnalysis?: boolean;
   mcp: boolean;
   reports: boolean;
   memory: boolean;

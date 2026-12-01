@@ -1,5 +1,14 @@
 import { sql } from "drizzle-orm";
-import { check, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import {
+  blob,
+  check,
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from "drizzle-orm/sqlite-core";
 
 export const users = sqliteTable(
   "users",
@@ -556,6 +565,8 @@ export const queryAudit = sqliteTable(
         "data_scope_change",
         "data_scope_enable",
         "skill_change",
+        "skill_script_run",
+        "code_analysis_run",
         "mcp_change",
         "role_change",
         "ops",
@@ -587,7 +598,7 @@ export const artifacts = sqliteTable(
     conversationId: text("conversation_id"),
     userId: text("user_id"),
     runId: text("run_id"),
-    kind: text("kind", { enum: ["result", "chart", "excel"] }).notNull(),
+    kind: text("kind", { enum: ["result", "chart", "excel", "image"] }).notNull(),
     storagePath: text("storage_path"),
     columnsJson: text("columns_json"),
     rowCount: integer("row_count").notNull().default(0),
@@ -669,6 +680,29 @@ export const skills = sqliteTable(
       "skills_scope_check",
       sql`(${t.scope} = 'global' and ${t.datasourceId} is null) or (${t.scope} = 'datasource' and ${t.datasourceId} is not null)`,
     ),
+  ],
+);
+
+export const skillFiles = sqliteTable(
+  "skill_files",
+  {
+    id: text("id").primaryKey(),
+    skillId: text("skill_id")
+      .notNull()
+      .references(() => skills.id, { onDelete: "cascade" }),
+    relPath: text("rel_path").notNull(),
+    content: blob("content", { mode: "buffer" }).notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    isText: integer("is_text").notNull().default(1),
+    sha256: text("sha256").notNull(),
+    approvedSha256: text("approved_sha256"),
+    approvedBy: text("approved_by"),
+    approvedAt: integer("approved_at"),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("skill_files_skill_path_unique").on(t.skillId, t.relPath),
+    index("skill_files_skill_idx").on(t.skillId),
   ],
 );
 

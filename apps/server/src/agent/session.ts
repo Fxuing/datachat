@@ -19,6 +19,7 @@ import { resolveConversationModel } from "./model-runtime.js";
 
 import { createConversationResources } from "./resources.js";
 import type { QuestionBridge } from "./question-bridge.js";
+import type { ScriptSandboxRunner } from "./skill-sandbox.js";
 import type { AgentToolContext } from "./tools/context.js";
 import { buildAgentTools } from "./tools/index.js";
 import { enabledProviderIds } from "../services/llm-catalog.js";
@@ -40,9 +41,12 @@ export interface CreateConversationSessionInput {
   onMemoryUsed?: (items: MemoryUsageItem[]) => void;
   canCreateReports: boolean;
   canExportData?: boolean;
+  canRunSkillScripts?: boolean;
+  canRunCodeAnalysis?: boolean;
   pools: PoolRegistry;
   artifacts: ArtifactStore;
   drivers?: DriverRegistry;
+  sandboxRunner?: ScriptSandboxRunner;
   questionBridge: QuestionBridge;
   extraInstructions?: string;
 }
@@ -133,6 +137,7 @@ export async function createConversationSession(
     pools: input.pools,
     artifacts: input.artifacts,
     drivers,
+    ...(input.sandboxRunner ? { sandboxRunner: input.sandboxRunner } : {}),
     userId: input.userId,
     conversationId: conversation.id,
     datasourceId,
@@ -161,6 +166,8 @@ export async function createConversationSession(
     customTools: buildAgentTools(toolContext, {
       canCreateReports: input.canCreateReports,
       canExportData: input.canExportData === true,
+      canRunSkillScripts: input.canRunSkillScripts === true,
+      canRunCodeAnalysis: input.canRunCodeAnalysis === true,
     }),
   });
   input.questionBridge.bind(eventBus);

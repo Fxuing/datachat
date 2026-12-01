@@ -206,6 +206,38 @@ export async function artifactRoutes(
   );
 
   app.get(
+    "/api/artifacts/:id/image",
+    { preHandler: app.requirePermission("chat.use") },
+    async (request, reply) => {
+      const params = idParamsSchema.safeParse(request.params);
+      if (!params.success) {
+        return reply.code(400).send(error("VALIDATION", "参数不合法"));
+      }
+      const artifact = findReadableArtifact(opts, params.data.id, request.user!);
+      if (!artifact || artifact.kind !== "image") {
+        return reply.code(404).send(error("NOT_FOUND", "图片不存在"));
+      }
+      try {
+        const loaded = await opts.artifacts.readImage(artifact.id);
+        if (!loaded) {
+          return reply.code(404).send(error("NOT_FOUND", "图片不存在"));
+        }
+        return reply
+          .header("Content-Type", "image/png")
+          .header("X-Content-Type-Options", "nosniff")
+          .header("Content-Disposition", "inline")
+          .header("Cache-Control", "private, max-age=3600")
+          .send(loaded.buffer);
+      } catch (readError) {
+        if (isEnoent(readError)) {
+          return reply.code(410).send(error("ARTIFACT_GONE", "图片文件已丢失"));
+        }
+        throw readError;
+      }
+    },
+  );
+
+  app.get(
     "/api/artifacts/:id/download",
     { preHandler: app.requirePermission("export.data") },
     async (request, reply) => {

@@ -6,6 +6,7 @@ import type { ScopeDepartmentOverride } from "../../services/data-scope.js";
 import type { QueryLimitsOverride } from "../../services/query-service.js";
 import type { DriverRegistry } from "../../drivers/registry.js";
 import type { PoolRegistry } from "../datasource/pool.js";
+import type { ScriptSandboxRunner } from "../skill-sandbox.js";
 
 /**
  * Everything a tool may touch. The ids are captured from the conversation/run
@@ -17,6 +18,8 @@ export interface AgentToolContext {
   pools: PoolRegistry;
   artifacts: ArtifactStore;
   drivers?: DriverRegistry;
+  /** Isolated Python sandbox runner; present only when enabled and configured. */
+  sandboxRunner?: ScriptSandboxRunner;
   userId: string;
   conversationId: string;
   datasourceId: string | null;

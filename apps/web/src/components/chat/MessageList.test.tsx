@@ -648,4 +648,44 @@ describe("MessageList excel and cross-turn results", () => {
 
     expect(screen.getAllByText("流式分析报告")).toHaveLength(1);
   });
+
+  it("hides incomplete image placeholders while running and renders image cards once complete", () => {
+    const imgItem = {
+      imageArtifactId: "img-stream-1",
+      title: "箱线分布图",
+      mimeType: "image/png" as const,
+      sizeBytes: 256,
+    };
+
+    const { rerender } = renderList(
+      stream({
+        status: "running",
+        text: "正在绘图\n\n[[image:img-stream-1|箱线",
+        images: [imgItem],
+      }),
+    );
+
+    expect(screen.queryByText(/\[\[image:/)).not.toBeInTheDocument();
+    expect(screen.queryByAltText("箱线分布图")).not.toBeInTheDocument();
+
+    rerender(
+      <MemoryRouter>
+        <MessageList
+          messages={[]}
+          stream={stream({
+            status: "ok",
+            text: "统计图：\n\n[[image:img-stream-1]]",
+            images: [imgItem],
+          })}
+          showStream
+          optimisticText={null}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByAltText("箱线分布图")).toHaveAttribute(
+      "src",
+      "/api/artifacts/img-stream-1/image",
+    );
+  });
 });

@@ -1,5 +1,6 @@
 import type { Column, ReportDetail } from "@datachat/shared";
 import { parseExcelSpec } from "../components/chat/ExcelCard";
+import { imageTitleFromSpec } from "../components/chat/ImageCard";
 import {
   getArtifact,
   getArtifactRows,
@@ -21,11 +22,13 @@ import {
   type ChatSegment,
 } from "./report-markdown";
 import {
+  buildImageArtifactElement,
   buildMissingArtifactElement,
   buildOffscreenReportArticle,
   buildTableArtifactElement,
   CHART_EXPORT_HEIGHT,
   CHART_EXPORT_WIDTH,
+  fetchImageDataUrl,
   renderMarkdownSection,
 } from "./report-offscreen-export";
 import { formatCount } from "./utils";
@@ -42,6 +45,7 @@ interface TurnPlan {
   turnNumber: number;
   segments: ChatSegment[];
   standaloneCharts: ChatArtifact[];
+  standaloneImages: ChatArtifact[];
   standaloneExcels: ChatArtifact[];
   standaloneReports: Array<{ reportId: string; title: string }>;
   standaloneResults: ChatResult[];
@@ -737,6 +741,7 @@ export async function buildConversationHtml(input: ConversationExportInput): Pro
       }
       if (
         segment.type === "chart" ||
+        segment.type === "image" ||
         segment.type === "result" ||
         segment.type === "excel" ||
         segment.type === "artifact"
@@ -745,7 +750,7 @@ export async function buildConversationHtml(input: ConversationExportInput): Pro
         const existing = artifactMap.get(segment.artifactId);
         if (
           !existing ||
-          ((existing.kind === "chart" || existing.kind === "excel") &&
+          ((existing.kind === "chart" || existing.kind === "excel" || existing.kind === "image") &&
             (existing.spec === null || existing.spec === undefined))
         ) {
           missingOrIncompleteArtifactIds.add(segment.artifactId);
@@ -768,6 +773,12 @@ export async function buildConversationHtml(input: ConversationExportInput): Pro
         !turnReferencedArtifactIds.has(artifact.id) &&
         !reportArtifactIds.has(artifact.id),
     );
+    const standaloneImages = turnArtifacts.filter(
+      (artifact) =>
+        artifact.kind === "image" &&
+        !turnReferencedArtifactIds.has(artifact.id) &&
+        !reportArtifactIds.has(artifact.id),
+    );
     const standaloneExcels = turnArtifacts.filter(
       (artifact) =>
         artifact.kind === "excel" && !turnReferencedArtifactIds.has(artifact.id),
@@ -784,6 +795,7 @@ export async function buildConversationHtml(input: ConversationExportInput): Pro
       turnNumber: index + 1,
       segments,
       standaloneCharts,
+      standaloneImages,
       standaloneExcels,
       standaloneReports,
       standaloneResults,
@@ -854,6 +866,29 @@ export async function buildConversationHtml(input: ConversationExportInput): Pro
         // Fallback card handles failed report preparation cleanly.
       }
     }
+  }
+
+  // Pre-fetch PNG data URLs for any image artifacts rendered in conversation turns.
+  const imageIdsToFetch = new Set<string>();
+  for (const plan of plans) {
+    for (const img of plan.standaloneImages) imageIdsToFetch.add(img.id);
+    for (const seg of plan.segments) {
+      if (seg.type === "image") {
+        imageIdsToFetch.add(seg.artifactId);
+      } else if (seg.type === "artifact" && artifactMap.get(seg.artifactId)?.kind === "image") {
+        imageIdsToFetch.add(seg.artifactId);
+      }
+    }
+  }
+  const imageDataUrlMap = new Map<string, string>();
+  if (imageIdsToFetch.size > 0) {
+    const ids = Array.from(imageIdsToFetch);
+    const settledImgs = await Promise.allSettled(ids.map((id) => fetchImageDataUrl(id)));
+    settledImgs.forEach((outcome, index) => {
+      if (outcome.status === "fulfilled" && outcome.value) {
+        imageDataUrlMap.set(ids[index]!, outcome.value);
+      }
+    });
   }
 
   // Load chart rendering modules once only when conversation-level charts exist.
@@ -955,6 +990,20 @@ export async function buildConversationHtml(input: ConversationExportInput): Pro
         continue;
       }
 
+      if (segment.type === "image") {
+        totalChartCount += 1;
+        const imgArt = artifactMap.get(segment.artifactId);
+        const dataUrl = imageDataUrlMap.get(segment.artifactId);
+        const label =
+          segment.label?.trim() || (imgArt ? imageTitleFromSpec(imgArt.spec) : "统计图表");
+        assistantCard.appendChild(
+          dataUrl
+            ? buildImageArtifactElement(label, dataUrl)
+            : buildMissingArtifactElement(segment.artifactId, "图片不可用，可能已被删除。"),
+        );
+        continue;
+      }
+
       if (segment.type === "result") {
         const result = resultMap.get(segment.artifactId);
         const label = segment.label?.trim() || "查询结果";
@@ -1010,6 +1059,14 @@ export async function buildConversationHtml(input: ConversationExportInput): Pro
       if (art?.kind === "chart") {
         totalChartCount += 1;
         assistantCard.appendChild(buildChartCardElement(art, chartModules));
+      } else if (art?.kind === "image") {
+        totalChartCount += 1;
+        const dataUrl = imageDataUrlMap.get(art.id);
+        assistantCard.appendChild(
+          dataUrl
+            ? buildImageArtifactElement(imageTitleFromSpec(art.spec), dataUrl)
+            : buildMissingArtifactElement(art.id, "图片不可用，可能已被删除。"),
+        );
       } else if (art?.kind === "excel") {
         assistantCard.appendChild(buildExcelCardElement(art));
       } else {
@@ -1032,6 +1089,16 @@ export async function buildConversationHtml(input: ConversationExportInput): Pro
     for (const chart of plan.standaloneCharts) {
       totalChartCount += 1;
       assistantCard.appendChild(buildChartCardElement(chart, chartModules));
+    }
+
+    for (const img of plan.standaloneImages) {
+      totalChartCount += 1;
+      const dataUrl = imageDataUrlMap.get(img.id);
+      assistantCard.appendChild(
+        dataUrl
+          ? buildImageArtifactElement(imageTitleFromSpec(img.spec), dataUrl)
+          : buildMissingArtifactElement(img.id, "图片不可用，可能已被删除。"),
+      );
     }
 
     for (const excel of plan.standaloneExcels) {
@@ -1106,6 +1173,32 @@ export async function buildConversationHtml(input: ConversationExportInput): Pro
       }
       sqlDetails.appendChild(sqlBody);
       assistantCard.appendChild(sqlDetails);
+    }
+
+    const codeItems = message.codeAnalyses ?? [];
+    if (codeItems.length > 0) {
+      const codeDetails = document.createElement("details");
+      codeDetails.className = "sql-details";
+      const summary = document.createElement("summary");
+      summary.textContent = `查看代码分析（${codeItems.length} 次）`;
+      codeDetails.appendChild(summary);
+
+      const body = document.createElement("div");
+      body.className = "details-body";
+      for (const entry of codeItems) {
+        const pre = document.createElement("pre");
+        pre.className = "sql-pre";
+        const codeEl = document.createElement("code");
+        codeEl.className = "language-python";
+        codeEl.textContent =
+          entry.code?.trim() ||
+          `${entry.skill ?? ""} / ${entry.script ?? ""}`.trim() ||
+          "代码分析";
+        pre.appendChild(codeEl);
+        body.appendChild(pre);
+      }
+      codeDetails.appendChild(body);
+      assistantCard.appendChild(codeDetails);
     }
 
     section.appendChild(assistantCard);

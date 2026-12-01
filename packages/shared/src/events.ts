@@ -31,6 +31,15 @@ export const excelWorkbookSpecSchema = z.object({
 });
 export type ExcelWorkbookSpec = z.infer<typeof excelWorkbookSpecSchema>;
 
+export const imageArtifactSpecSchema = z.object({
+  title: z.string(),
+  mimeType: z.literal("image/png"),
+  sizeBytes: z.number().int().nonnegative(),
+  width: z.number().int().positive().optional(),
+  height: z.number().int().positive().optional(),
+});
+export type ImageArtifactSpec = z.infer<typeof imageArtifactSpecSchema>;
+
 /**
  * Stream event model (spec §5.7). One event per run_events row; the server adds
  * `seq` when persisting (spec: `RunEvent & { seq: number }`), so it is not part of
@@ -186,6 +195,39 @@ export const runEventSchema = z.discriminatedUnion("type", [
       filename: z.string(),
       sheets: z.array(excelSheetSpecSchema),
       totalRows: z.number().int().nonnegative(),
+    }),
+  }),
+  z.object({
+    type: z.literal("image"),
+    payload: z.object({
+      imageArtifactId: z.string(),
+      title: z.string(),
+      mimeType: z.literal("image/png"),
+      sizeBytes: z.number().int().nonnegative(),
+      width: z.number().int().positive().optional(),
+      height: z.number().int().positive().optional(),
+    }),
+  }),
+  z.object({
+    type: z.literal("code_analysis"),
+    payload: z.object({
+      toolCallId: z.string(),
+      mode: z.enum(["python", "skill_script"]),
+      title: z.string().optional(),
+      skill: z.string().optional(),
+      script: z.string().optional(),
+      code: z.string().optional(),
+      inputArtifactIds: z.array(z.string()),
+      status: z.enum(["ok", "error", "timeout", "rejected"]),
+      durationMs: z.number().int().nonnegative(),
+      exitCode: z.number().int().nullable().optional(),
+      stdout: z.string().optional(),
+      stderr: z.string().optional(),
+      summary: z.unknown().optional(),
+      resultArtifactId: z.string().optional(),
+      imageArtifactIds: z.array(z.string()).optional(),
+      auditId: z.string().optional(),
+      error: z.string().optional(),
     }),
   }),
   z.object({

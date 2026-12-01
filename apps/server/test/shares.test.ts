@@ -834,4 +834,60 @@ describe("shares routes", () => {
     expect(scopedRes.json()).toMatchObject({ error: { code: "SHARE_DISABLED_BY_SCOPE" } });
   });
 
+  it("serves scoped image artifacts publicly under GET /api/public/shares/:token/images/:artifactId and rejects cross-conversation/scoped probes", async () => {
+    const pngBytes = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mP8z8AAAAMBAQAY3Y2wAAAAAElFTkSuQmCC",
+      "base64",
+    );
+    const ownImg = await store.createImage({
+      conversationId,
+      userId,
+      runId: "run-img",
+      pngBuffer: pngBytes,
+      spec: { title: "相关性矩阵", mimeType: "image/png", sizeBytes: pngBytes.length },
+    });
+
+    const secondConv = createConversation(db, {
+      userId,
+      datasourceId: db.select().from(datasources).all()[0]!.id,
+      title: "另一会话",
+    });
+    const otherImg = await store.createImage({
+      conversationId: secondConv.id,
+      userId,
+      runId: "run-other",
+      pngBuffer: pngBytes,
+      spec: { title: "他人图片", mimeType: "image/png", sizeBytes: pngBytes.length },
+    });
+
+    const convShare = createShare({ db, userId, conversationId });
+    expect(convShare.ok).toBe(true);
+    if (!convShare.ok) return;
+
+    const okImg = await app.inject({
+      method: "GET",
+      url: `/api/public/shares/${convShare.share.token}/images/${ownImg.id}`,
+    });
+    expect(okImg.statusCode).toBe(200);
+    expect(okImg.headers["content-type"]).toBe("image/png");
+    expect(okImg.headers["x-content-type-options"]).toBe("nosniff");
+    expect(okImg.rawPayload.equals(pngBytes)).toBe(true);
+
+    // Cross-conversation image is rejected
+    const crossImg = await app.inject({
+      method: "GET",
+      url: `/api/public/shares/${convShare.share.token}/images/${otherImg.id}`,
+    });
+    expect(crossImg.statusCode).toBe(410);
+
+    // Data scope disables public image access
+    const dsId = db.select().from(datasources).all()[0]!.id;
+    db.update(datasources).set({ dataScopeMode: "enabled" }).where(eq(datasources.id, dsId)).run();
+    const scopedImg = await app.inject({
+      method: "GET",
+      url: `/api/public/shares/${convShare.share.token}/images/${ownImg.id}`,
+    });
+    expect(scopedImg.statusCode).toBe(410);
+    expect(scopedImg.json()).toMatchObject({ error: { code: "SHARE_DISABLED_BY_SCOPE" } });
+  });
 });

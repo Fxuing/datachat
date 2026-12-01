@@ -44,6 +44,35 @@ export interface RunExcelState {
   totalRows: number;
 }
 
+export interface RunImageState {
+  imageArtifactId: string;
+  title: string;
+  mimeType: "image/png";
+  sizeBytes: number;
+  width?: number;
+  height?: number;
+}
+
+export interface RunCodeAnalysisState {
+  toolCallId: string;
+  mode: "python" | "skill_script";
+  title?: string;
+  skill?: string;
+  script?: string;
+  code?: string;
+  inputArtifactIds: string[];
+  status: "ok" | "error" | "timeout" | "rejected";
+  durationMs: number;
+  exitCode?: number | null;
+  stdout?: string;
+  stderr?: string;
+  summary?: unknown;
+  resultArtifactId?: string;
+  imageArtifactIds?: string[];
+  auditId?: string;
+  error?: string;
+}
+
 export interface RunReportState {
   reportId: string;
   title: string;
@@ -98,6 +127,8 @@ export interface RunStreamState {
   results: RunResultState[];
   charts: RunChartState[];
   excels: RunExcelState[];
+  images: RunImageState[];
+  codeAnalyses: RunCodeAnalysisState[];
   reports: RunReportState[];
   questions: RunQuestionState[];
   contextUsage: RunContextUsage | null;
@@ -122,6 +153,8 @@ export const initialRunStreamState: RunStreamState = {
   results: [],
   charts: [],
   excels: [],
+  images: [],
+  codeAnalyses: [],
   reports: [],
   questions: [],
   contextUsage: null,
@@ -183,6 +216,21 @@ function upsertReport(reports: RunReportState[], patch: RunReportState): RunRepo
   const index = reports.findIndex((report) => report.reportId === patch.reportId);
   if (index === -1) return [...reports, patch];
   return reports.map((report, current) => (current === index ? patch : report));
+}
+
+function upsertImage(images: RunImageState[], patch: RunImageState): RunImageState[] {
+  const index = images.findIndex((image) => image.imageArtifactId === patch.imageArtifactId);
+  if (index === -1) return [...images, patch];
+  return images.map((image, current) => (current === index ? patch : image));
+}
+
+function upsertCodeAnalysis(
+  items: RunCodeAnalysisState[],
+  patch: RunCodeAnalysisState,
+): RunCodeAnalysisState[] {
+  const index = items.findIndex((item) => item.toolCallId === patch.toolCallId);
+  if (index === -1) return [...items, patch];
+  return items.map((item, current) => (current === index ? patch : item));
 }
 
 export function runStreamReducer(
@@ -312,6 +360,23 @@ export function runStreamReducer(
               sheets: event.payload.sheets,
               totalRows: event.payload.totalRows,
             }),
+          };
+        case "image":
+          return {
+            ...base,
+            images: upsertImage(state.images, {
+              imageArtifactId: event.payload.imageArtifactId,
+              title: event.payload.title,
+              mimeType: event.payload.mimeType,
+              sizeBytes: event.payload.sizeBytes,
+              ...(event.payload.width !== undefined ? { width: event.payload.width } : {}),
+              ...(event.payload.height !== undefined ? { height: event.payload.height } : {}),
+            }),
+          };
+        case "code_analysis":
+          return {
+            ...base,
+            codeAnalyses: upsertCodeAnalysis(state.codeAnalyses, event.payload),
           };
         case "question":
           return {

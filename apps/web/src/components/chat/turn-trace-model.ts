@@ -20,6 +20,8 @@ export const TOOL_TITLES: Record<string, string> = {
   make_chart: "生成图表",
   create_excel: "生成 Excel",
   create_report: "生成报告",
+  python_analyze: "执行代码分析",
+  run_skill_script: "执行技能脚本",
   list_artifacts: "查看历史结果",
   read: "读取技能文档",
 };

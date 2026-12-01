@@ -2,11 +2,12 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { FileText } from "lucide-react";
 import type { RunMemory } from "@datachat/shared";
-import type { ChatResult, ChatSql, ChatUsage } from "../../lib/api";
+import type { ChatCodeAnalysis, ChatResult, ChatSql, ChatUsage } from "../../lib/api";
 import type { QueryPair } from "../../lib/pair-queries";
 import type { RunStatusValue } from "../../lib/run-events";
 import { Trace, TraceLine, type TraceStatus } from "../trace";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
+import { CodeAnalysisCard, type CodeAnalysisImageItem } from "./CodeAnalysisCard";
 import { ResultCard } from "./ResultCard";
 import { SqlCard } from "./SqlCard";
 import { TOOL_TITLES, traceLabel, traceStatus, type TurnTool } from "./turn-trace-model";
@@ -20,6 +21,12 @@ export interface TurnTraceProps {
   tools?: TurnTool[];
   /** SQL paired with the rows it produced; see `pairQueries`. */
   queries?: QueryPair<ChatResult>[];
+  /** Python code analyses & skill script executions recorded for this turn. */
+  codeAnalyses?: ChatCodeAnalysis[];
+  /** Result artifacts visible in this turn, used to embed derived tables inside code analysis steps. */
+  results?: ChatResult[];
+  /** Image artifacts visible in this turn, used to embed static charts inside code analysis steps. */
+  images?: CodeAnalysisImageItem[];
   durationMs?: number | null;
   /** Token usage of the turn, shown after the duration on the summary line. */
   usage?: ChatUsage | null;
@@ -246,6 +253,68 @@ function queryStep(
   };
 }
 
+function codeAnalysisStep(
+  analysis: ChatCodeAnalysis,
+  tool: TurnTool | undefined,
+  resultsById: ReadonlyMap<string, ChatResult>,
+  imagesById: ReadonlyMap<string, CodeAnalysisImageItem>,
+  onCreateReport: ((artifactId: string) => void) | undefined,
+  creatingReport: boolean | undefined,
+  canExport: boolean,
+): TurnStep {
+  const isSkill = analysis.mode === "skill_script";
+  const failed = analysis.status === "error" || analysis.status === "rejected" || analysis.status === "timeout";
+  const title = isSkill
+    ? failed
+      ? analysis.status === "timeout"
+        ? "技能脚本超时"
+        : analysis.status === "rejected"
+          ? "技能脚本被拒绝"
+          : "技能脚本失败"
+      : "执行技能脚本"
+    : failed
+      ? analysis.status === "timeout"
+        ? "代码分析超时"
+        : analysis.status === "rejected"
+          ? "代码分析被拒绝"
+          : "代码分析失败"
+      : "执行代码分析";
+
+  const derivedResult = analysis.resultArtifactId
+    ? resultsById.get(analysis.resultArtifactId)
+    : undefined;
+  const stepImages = (analysis.imageArtifactIds ?? []).map(
+    (id) => imagesById.get(id) ?? { artifactId: id, title: "统计图表" },
+  );
+
+  const labelPart =
+    analysis.title ||
+    (analysis.skill && analysis.script ? `${analysis.skill}/${analysis.script}` : undefined);
+  const parts = [
+    labelPart,
+    derivedResult ? `${derivedResult.rowCount} 行` : null,
+    stepImages.length > 0 ? `${stepImages.length} 张图` : null,
+  ].filter((part): part is string => Boolean(part));
+
+  return {
+    key: `code-${analysis.toolCallId}`,
+    title,
+    status: failed ? "error" : "done",
+    description: parts.length > 0 ? parts.join(" · ") : (tool?.summary ?? undefined),
+    durationMs: tool?.durationMs ?? analysis.durationMs ?? null,
+    detail: (
+      <CodeAnalysisCard
+        analysis={analysis}
+        result={derivedResult}
+        images={stepImages}
+        onCreateReport={onCreateReport}
+        creatingReport={creatingReport}
+        canExport={canExport}
+      />
+    ),
+  };
+}
+
 function toolStep(tool: TurnTool): TurnStep {
   const failed = tool.status === "error";
   const label = TOOL_TITLES[tool.name] ?? tool.name;
@@ -267,6 +336,9 @@ function buildTurnSteps({
   thinking,
   tools,
   queries,
+  codeAnalyses,
+  results,
+  images,
   onCreateReport,
   creatingReport,
   canExport,
@@ -276,6 +348,9 @@ function buildTurnSteps({
   thinking?: string | null;
   tools: TurnTool[];
   queries: QueryPair<ChatResult>[];
+  codeAnalyses: ChatCodeAnalysis[];
+  results: ChatResult[];
+  images: CodeAnalysisImageItem[];
   onCreateReport?: (artifactId: string) => void;
   creatingReport?: boolean;
   canExport: boolean;
@@ -295,6 +370,11 @@ function buildTurnSteps({
     steps.push(thinkingStep({ key: `thinking-${index}`, text, streaming }));
   };
 
+  const resultsById = new Map(results.map((item) => [item.artifactId, item]));
+  const imagesById = new Map(images.map((item) => [item.artifactId, item]));
+  const analysesByToolId = new Map(codeAnalyses.map((item) => [item.toolCallId, item]));
+  const consumedAnalysisIds = new Set<string>();
+
   const queryTools = tools.filter((item) => item.name === "db_query");
   const querySteps = queries.map((pair, index) =>
     queryStep(pair, queryTools[index], onCreateReport, creatingReport, canExport),
@@ -305,6 +385,26 @@ function buildTurnSteps({
   let nextQuery = 0;
   tools.forEach((tool, index) => {
     pushReasoning(index);
+    if (tool.name === "python_analyze" || tool.name === "run_skill_script") {
+      const matched = analysesByToolId.get(tool.toolCallId);
+      if (matched) {
+        consumedAnalysisIds.add(matched.toolCallId);
+        steps.push(
+          codeAnalysisStep(
+            matched,
+            tool,
+            resultsById,
+            imagesById,
+            onCreateReport,
+            creatingReport,
+            canExport,
+          ),
+        );
+        return;
+      }
+      steps.push(toolStep(tool));
+      return;
+    }
     if (tool.name !== "db_query") {
       steps.push(toolStep(tool));
       return;
@@ -329,6 +429,20 @@ function buildTurnSteps({
   }
 
   steps.push(...querySteps.slice(nextQuery));
+  for (const analysis of codeAnalyses) {
+    if (consumedAnalysisIds.has(analysis.toolCallId)) continue;
+    steps.push(
+      codeAnalysisStep(
+        analysis,
+        undefined,
+        resultsById,
+        imagesById,
+        onCreateReport,
+        creatingReport,
+        canExport,
+      ),
+    );
+  }
 
   return steps;
 }
@@ -340,6 +454,9 @@ export function TurnTrace({
   thinking,
   tools = [],
   queries = [],
+  codeAnalyses = [],
+  results = [],
+  images = [],
   durationMs,
   usage,
   memories: injectedMemories,
@@ -354,6 +471,9 @@ export function TurnTrace({
     thinking,
     tools,
     queries,
+    codeAnalyses,
+    results,
+    images,
     onCreateReport,
     creatingReport,
     canExport,

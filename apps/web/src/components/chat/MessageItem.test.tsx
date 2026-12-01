@@ -713,4 +713,74 @@ describe("MessageItem", () => {
     expect(screen.getByText("第一轮历史报告")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "导出 Word" })).toHaveLength(4);
   });
+
+  it("renders inline & standalone image cards and avoids duplicating trace-owned code analysis result cards", () => {
+    const imgInline: ChatArtifact = {
+      id: "img-inline",
+      runId: "run-py",
+      kind: "image",
+      columns: [],
+      rowCount: 0,
+      truncated: false,
+      spec: { title: "相关性矩阵", mimeType: "image/png", sizeBytes: 100 },
+      createdAt: 1,
+    };
+    const imgStandalone: ChatArtifact = {
+      id: "img-standalone",
+      runId: "run-py",
+      kind: "image",
+      columns: [],
+      rowCount: 0,
+      truncated: false,
+      spec: { title: "残差分布图", mimeType: "image/png", sizeBytes: 100 },
+      createdAt: 2,
+    };
+
+    render(
+      <MemoryRouter>
+        <MessageItem
+          artifacts={[imgInline, imgStandalone]}
+          message={message({
+            runId: "run-py",
+            status: "ok",
+            tools: [{ toolCallId: "tc-py", name: "python_analyze", args: {}, status: "ok", durationMs: 30 }],
+            codeAnalyses: [
+              {
+                toolCallId: "tc-py",
+                mode: "python",
+                title: "统计分析",
+                code: "print(1)",
+                inputArtifactIds: [],
+                status: "ok",
+                durationMs: 30,
+                resultArtifactId: "res-derived",
+                imageArtifactIds: ["img-inline", "img-standalone"],
+              },
+            ],
+            results: [
+              {
+                artifactId: "res-derived",
+                columns: [{ name: "score", type: "number" }],
+                rows: [[0.95]],
+                rowCount: 1,
+                truncated: false,
+              },
+            ],
+            assistant: { content: "分析完成：\n\n[[image:img-inline]]" },
+          })}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByAltText("相关性矩阵")).toHaveAttribute(
+      "src",
+      "/api/artifacts/img-inline/image",
+    );
+    expect(screen.getByAltText("残差分布图")).toHaveAttribute(
+      "src",
+      "/api/artifacts/img-standalone/image",
+    );
+    // Trace is folded by default and derived result must NOT render as a standalone card below the reply.
+    expect(screen.queryByText("查询结果")).not.toBeInTheDocument();
+  });
 });

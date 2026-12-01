@@ -74,4 +74,12 @@ describe("renderSystemPrompt", () => {
     expect(prompt).toContain("create_excel");
     expect(prompt).toContain("[[excel:<excelArtifactId>]]");
   });
+
+  it("enforces SQL-vs-Python boundaries and truncated input warnings", () => {
+    expect(prompt).toContain("python_analyze");
+    expect(prompt).toContain("make_chart");
+    expect(prompt).toContain("[[image:<imageArtifactId>]]");
+    expect(prompt).toContain("COUNT` / `SUM` / `AVG`");
+    expect(prompt).toContain("truncated: true");
+  });
 });

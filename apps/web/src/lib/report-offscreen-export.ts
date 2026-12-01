@@ -1,11 +1,13 @@
 import type { Column, ReportDetail } from "@datachat/shared";
 import { renderMermaidSvg } from "../components/markdown/mermaid-render";
 import {
+  artifactImageUrl,
   getArtifact,
   getArtifactRows,
   getReport,
   type ArtifactDetail,
 } from "./api";
+import { imageTitleFromSpec } from "../components/chat/ImageCard";
 import { registerChartExporter } from "./chart-export-registry";
 import {
   downloadBlobFile,
@@ -40,6 +42,45 @@ function formatTableCell(value: unknown): string {
     }
   }
   return String(value);
+}
+
+export async function fetchImageDataUrl(artifactId: string): Promise<string | null> {
+  try {
+    const response = await fetch(artifactImageUrl(artifactId), { credentials: "include" });
+    if (!response.ok) return null;
+    const blob = await response.blob();
+    return await new Promise<string | null>((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(typeof reader.result === "string" ? reader.result : null);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return null;
+  }
+}
+
+export function buildImageArtifactElement(
+  title: string,
+  dataUrl: string,
+  dims?: { width?: number; height?: number },
+): HTMLElement {
+  const wrapper = document.createElement("div");
+  wrapper.className = "report-artifact";
+
+  const metaBar = document.createElement("div");
+  const titleSpan = document.createElement("span");
+  titleSpan.textContent = title;
+  metaBar.appendChild(titleSpan);
+
+  const img = document.createElement("img");
+  img.src = dataUrl;
+  img.alt = title;
+  if (dims?.width && dims.width > 0) img.setAttribute("width", String(dims.width));
+  if (dims?.height && dims.height > 0) img.setAttribute("height", String(dims.height));
+
+  wrapper.append(metaBar, img);
+  return wrapper;
 }
 
 export function buildMissingArtifactElement(artifactId: string, message: string): HTMLElement {
@@ -176,8 +217,10 @@ export async function buildOffscreenReportArticle(
     new Set(
       segments
         .filter(
-          (segment): segment is { type: "artifact" | "chart"; artifactId: string } =>
-            segment.type === "artifact" || segment.type === "chart",
+          (segment): segment is { type: "artifact" | "chart" | "image"; artifactId: string } =>
+            segment.type === "artifact" ||
+            segment.type === "chart" ||
+            segment.type === "image",
         )
         .map((segment) => segment.artifactId)
         .filter((id) => listedIds.has(id)),
@@ -203,6 +246,19 @@ export async function buildOffscreenReportArticle(
     settledRows.forEach((result, index) => {
       if (result.status === "fulfilled") {
         rowsMap.set(resultIds[index]!, { rows: result.value.rows.slice(0, 100) });
+      }
+    });
+  }
+
+  const imageIds = neededIds.filter((id) => artifactMap.get(id)?.kind === "image");
+  const imageDataUrlMap = new Map<string, string>();
+  if (imageIds.length > 0) {
+    const settledImages = await Promise.allSettled(
+      imageIds.map((id) => fetchImageDataUrl(id)),
+    );
+    settledImages.forEach((result, index) => {
+      if (result.status === "fulfilled" && result.value) {
+        imageDataUrlMap.set(imageIds[index]!, result.value);
       }
     });
   }
@@ -255,6 +311,23 @@ export async function buildOffscreenReportArticle(
       article.appendChild(
         buildMissingArtifactElement(artifactId, "报告不支持内嵌 Excel 文件。"),
       );
+      continue;
+    }
+
+    if (artifact.kind === "image") {
+      const dataUrl = imageDataUrlMap.get(artifactId);
+      if (!dataUrl) {
+        article.appendChild(buildMissingArtifactElement(artifactId, "图片加载失败。"));
+        continue;
+      }
+      const spec =
+        artifact.spec && typeof artifact.spec === "object"
+          ? (artifact.spec as { width?: number; height?: number })
+          : undefined;
+      const label =
+        (segment.type === "image" ? segment.label?.trim() : undefined) ||
+        imageTitleFromSpec(artifact.spec);
+      article.appendChild(buildImageArtifactElement(label, dataUrl, spec));
       continue;
     }
 

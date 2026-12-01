@@ -51,6 +51,36 @@ interface ToolDetails {
   totalRows?: unknown;
   reportId?: unknown;
   url?: unknown;
+  skill?: unknown;
+  script?: unknown;
+  codeText?: unknown;
+  inputArtifactIds?: unknown;
+  status?: unknown;
+  exitCode?: unknown;
+  stdout?: unknown;
+  stderr?: unknown;
+  summary?: unknown;
+  images?: unknown;
+}
+
+const MAX_TRACE_STDIO = 4_000;
+const MAX_TRACE_CODE = 32_768;
+
+function capText(value: unknown, limit: number): string | undefined {
+  if (typeof value !== "string" || !value) return undefined;
+  return value.length > limit ? `${value.slice(0, limit)}\n...[truncated]` : value;
+}
+
+function toCodeAnalysisStatus(
+  details: ToolDetails | undefined,
+  isError: boolean,
+): "ok" | "error" | "timeout" | "rejected" {
+  const s = details?.status;
+  if (s === "ok" || s === "error" || s === "timeout" || s === "rejected") {
+    return s;
+  }
+  if (!isError) return "ok";
+  return details?.code === "SANDBOX_TIMEOUT" ? "timeout" : "error";
 }
 
 interface ToolResultLike {
@@ -340,6 +370,108 @@ export function bridgeSessionEvents(input: EventBridgeInput): EventBridge {
               },
             });
           }
+          return;
+        }
+
+        if (event.toolName === "run_skill_script" || event.toolName === "python_analyze") {
+          const isSkillScript = event.toolName === "run_skill_script";
+          const inputIds = Array.isArray(details?.inputArtifactIds)
+            ? details.inputArtifactIds.filter((v): v is string => typeof v === "string")
+            : [];
+          const imageArtifactIds: string[] = [];
+
+          if (
+            !event.isError &&
+            details &&
+            typeof details.artifactId === "string" &&
+            details.artifactId &&
+            typeof details.rowCount === "number" &&
+            typeof details.truncated === "boolean"
+          ) {
+            const columns = Array.isArray(details.columns) ? details.columns : [];
+            const rows = previewRowsFromResult(event.result);
+            persist({
+              type: "result",
+              payload: {
+                artifactId: details.artifactId,
+                columns: columns as Column[],
+                rows,
+                rowCount: details.rowCount,
+                truncated: details.truncated,
+              },
+            });
+          }
+
+          if (!event.isError && Array.isArray(details?.images)) {
+            for (const rawImg of details.images) {
+              if (!rawImg || typeof rawImg !== "object") continue;
+              const img = rawImg as Record<string, unknown>;
+              if (
+                typeof img.artifactId !== "string" ||
+                !img.artifactId ||
+                typeof img.title !== "string" ||
+                typeof img.sizeBytes !== "number"
+              ) {
+                continue;
+              }
+              imageArtifactIds.push(img.artifactId);
+              persist({
+                type: "image",
+                payload: {
+                  imageArtifactId: img.artifactId,
+                  title: img.title,
+                  mimeType: "image/png",
+                  sizeBytes: img.sizeBytes,
+                  ...(typeof img.width === "number" ? { width: img.width } : {}),
+                  ...(typeof img.height === "number" ? { height: img.height } : {}),
+                },
+              });
+            }
+          }
+
+          const stdout = capText(details?.stdout, MAX_TRACE_STDIO);
+          const stderr = capText(details?.stderr, MAX_TRACE_STDIO);
+          const code = capText(details?.codeText, MAX_TRACE_CODE);
+          const errMsg = event.isError
+            ? typeof details?.message === "string" && details.message
+              ? details.message
+              : summarizeToolResult(event.result)
+            : undefined;
+
+          persist({
+            type: "code_analysis",
+            payload: {
+              toolCallId: event.toolCallId,
+              mode: isSkillScript ? "skill_script" : "python",
+              ...(typeof details?.title === "string" && details.title
+                ? { title: details.title }
+                : {}),
+              ...(typeof details?.skill === "string" && details.skill
+                ? { skill: details.skill }
+                : {}),
+              ...(typeof details?.script === "string" && details.script
+                ? { script: details.script }
+                : {}),
+              ...(code ? { code } : {}),
+              inputArtifactIds: inputIds,
+              status: toCodeAnalysisStatus(details, event.isError),
+              durationMs,
+              ...(details && (typeof details.exitCode === "number" || details.exitCode === null)
+                ? { exitCode: details.exitCode }
+                : {}),
+              ...(stdout ? { stdout } : {}),
+              ...(stderr ? { stderr } : {}),
+              ...(details?.summary !== undefined ? { summary: details.summary } : {}),
+              ...(typeof details?.artifactId === "string" && details.artifactId
+                ? { resultArtifactId: details.artifactId }
+                : {}),
+              ...(imageArtifactIds.length > 0 ? { imageArtifactIds } : {}),
+              ...(typeof details?.auditId === "string" && details.auditId
+                ? { auditId: details.auditId }
+                : {}),
+              ...(errMsg ? { error: errMsg } : {}),
+            },
+          });
           return;
         }
 

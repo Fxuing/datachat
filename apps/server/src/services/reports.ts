@@ -90,14 +90,20 @@ function findArtifactSql(db: Db, runId: string | null): string | null {
 
 function artifactSection(db: Db, artifact: ArtifactRecord, index: number): string {
   const label =
-    artifact.kind === "chart" ? `图表：${chartTitle(artifact.specJson)}` : "查询结果";
+    artifact.kind === "chart"
+      ? `图表：${chartTitle(artifact.specJson)}`
+      : artifact.kind === "image"
+        ? `统计图表：${imageTitle(artifact.specJson)}`
+        : "查询结果";
   const lines = [`## ${index + 1}. ${label}`, ""];
-  lines.push(`- 行数：${artifact.rowCount}${artifact.truncated ? "（已截断）" : ""}`);
-  if (artifact.columns.length > 0) {
-    lines.push(`- 列：${artifact.columns.map((column) => column.name).join("、")}`);
+  if (artifact.kind !== "image") {
+    lines.push(`- 行数：${artifact.rowCount}${artifact.truncated ? "（已截断）" : ""}`);
+    if (artifact.columns.length > 0) {
+      lines.push(`- 列：${artifact.columns.map((column) => column.name).join("、")}`);
+    }
   }
 
-  const sql = findArtifactSql(db, artifact.runId);
+  const sql = artifact.kind === "image" ? null : findArtifactSql(db, artifact.runId);
   if (sql) {
     const fence = "```";
     lines.push("", `${fence}sql`, sql, fence);
@@ -105,6 +111,19 @@ function artifactSection(db: Db, artifact: ArtifactRecord, index: number): strin
 
   lines.push("", `[[artifact:${artifact.id}]]`);
   return lines.join("\n");
+}
+
+function imageTitle(specJson: string | null): string {
+  if (!specJson) return "统计图表";
+  try {
+    const spec = JSON.parse(specJson) as { title?: unknown };
+    if (typeof spec.title === "string" && spec.title.trim().length > 0) {
+      return spec.title.trim();
+    }
+  } catch {
+    // Ignore malformed spec.
+  }
+  return "统计图表";
 }
 
 /**

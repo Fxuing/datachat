@@ -30,6 +30,7 @@ import {
   type ChartDrillDownPoint,
 } from "./ChartCard";
 import { HistoricalExcel } from "./ExcelCard";
+import { ImageCard, imageTitleFromSpec } from "./ImageCard";
 import { ReportCard } from "./ReportCard";
 import { ResultCard } from "./ResultCard";
 import { ResultLinkGroup } from "./ResultLink";
@@ -277,6 +278,7 @@ function InlineArtifact({
   results,
   charts,
   excels,
+  images,
   onCreateReport,
   creatingReport,
   canExport,
@@ -287,6 +289,7 @@ function InlineArtifact({
   results: ChatResult[];
   charts: ChatArtifact[];
   excels: ChatArtifact[];
+  images: ChatArtifact[];
   onCreateReport?: (artifactId: string) => void;
   creatingReport?: boolean;
   canExport?: boolean;
@@ -311,6 +314,10 @@ function InlineArtifact({
   const excel = excels.find((item) => item.id === artifactId);
   if (excel) {
     return <HistoricalExcel artifact={excel} allResults={results} canExport={canExport} />;
+  }
+  const image = images.find((item) => item.id === artifactId);
+  if (image) {
+    return <ImageCard artifactId={image.id} title={imageTitleFromSpec(image.spec)} />;
   }
   return (
     <p className="text-[11px] text-muted">
@@ -379,6 +386,16 @@ export function MessageItem({
   const charts = allCharts.filter((artifact) => artifact.runId === message.runId);
   const allExcels = artifacts.filter((artifact) => artifact.kind === "excel");
   const excels = allExcels.filter((artifact) => artifact.runId === message.runId);
+  const allImages = artifacts.filter((artifact) => artifact.kind === "image");
+  const images = allImages.filter((artifact) => artifact.runId === message.runId);
+  const traceImages = useMemo(
+    () =>
+      images.map((item) => ({
+        artifactId: item.id,
+        title: imageTitleFromSpec(item.spec),
+      })),
+    [images],
+  );
   const resolvedResults = useMemo(() => {
     const map = new Map<string, ChatResult>();
     const add = (result: ChatResult) => {
@@ -440,15 +457,25 @@ export function MessageItem({
     (chart) => !referenced.has(chart.id) && !reportArtifacts.has(chart.id),
   );
   const standaloneExcels = excels.filter((excel) => !referenced.has(excel.id));
+  const standaloneImages = images.filter(
+    (image) => !referenced.has(image.id) && !reportArtifacts.has(image.id),
+  );
+  const codeAnalysisResultIds = new Set(
+    (message.codeAnalyses ?? [])
+      .map((item) => item.resultArtifactId)
+      .filter((id): id is string => Boolean(id)),
+  );
   // SQL and the rows it produced belong inside the trace; results without a
-  // recorded statement stay plain cards next to the answer.
-  const { pairs, unmatched } = pairQueries(message.sqls, standaloneResults);
+  // recorded statement (or code analysis step) stay plain cards next to the answer.
+  const { pairs, unmatched: rawUnmatched } = pairQueries(message.sqls, standaloneResults);
+  const unmatched = rawUnmatched.filter((item) => !codeAnalysisResultIds.has(item.artifactId));
   const hasTrace =
     Boolean(message.thinkingSegments?.some((segment) => segment.trim())) ||
     Boolean(message.thinking?.trim()) ||
     Boolean(message.memories?.length) ||
     message.tools.length > 0 ||
-    message.sqls.length > 0;
+    message.sqls.length > 0 ||
+    Boolean(message.codeAnalyses?.length);
 
   return (
     <div className="group/turn flex flex-col gap-3">
@@ -471,6 +498,9 @@ export function MessageItem({
           thinking={message.thinking}
           tools={message.tools}
           queries={pairs}
+          codeAnalyses={message.codeAnalyses}
+          results={resolvedResults}
+          images={traceImages}
           durationMs={message.durationMs}
           usage={message.usage ?? null}
           memories={message.memories}
@@ -513,6 +543,16 @@ export function MessageItem({
                   <p key={`chart-${index}`} className="text-[11px] text-muted">
                     图表引用不可用
                   </p>
+                );
+              }
+              if (segment.type === "image") {
+                const image = allImages.find((item) => item.id === segment.artifactId);
+                return (
+                  <ImageCard
+                    key={`image-${index}`}
+                    artifactId={segment.artifactId}
+                    title={segment.label ?? (image ? imageTitleFromSpec(image.spec) : undefined)}
+                  />
                 );
               }
               if (segment.type === "excel") {
@@ -560,6 +600,7 @@ export function MessageItem({
                   results={resolvedResults}
                   charts={allCharts}
                   excels={allExcels}
+                  images={allImages}
                   onCreateReport={onCreateReport}
                   creatingReport={creatingReport}
                   canExport={canExport}
@@ -578,6 +619,17 @@ export function MessageItem({
                 artifact={chart}
                 onPin={onPinChart}
                 onDrillDown={onDrillDownChart}
+              />
+            ))}
+          </div>
+        ) : null}
+        {standaloneImages.length > 0 ? (
+          <div className="flex flex-col gap-2">
+            {standaloneImages.map((image) => (
+              <ImageCard
+                key={image.id}
+                artifactId={image.id}
+                title={imageTitleFromSpec(image.spec)}
               />
             ))}
           </div>

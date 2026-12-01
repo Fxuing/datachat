@@ -98,6 +98,60 @@ const envSchema = z
         .default("true")
         .transform((value) => value === "true" || value === "1"),
     ),
+    /** Enable governed Python skill script execution via isolated sandbox sidecar (default false). */
+    SKILL_SCRIPTS_ENABLED: z.preprocess(
+      emptyToUndefined,
+      z
+        .enum(["true", "false", "1", "0"])
+        .default("false")
+        .transform((value) => value === "true" || value === "1"),
+    ),
+    /** Enable ad-hoc Python code analysis tool via isolated sandbox sidecar (default false). */
+    CODE_ANALYSIS_ENABLED: z.preprocess(
+      emptyToUndefined,
+      z
+        .enum(["true", "false", "1", "0"])
+        .default("false")
+        .transform((value) => value === "true" || value === "1"),
+    ),
+    /** Sandbox transport URL (`unix:///run/datachat-sandbox/sandbox.sock` or `http://sandbox:8090`). */
+    SANDBOX_URL: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
+    SANDBOX_TOKEN: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+    SKILL_SANDBOX_URL: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
+    /** Optional bearer token for HTTP sandbox authentication (never passed into script env). */
+    SKILL_SANDBOX_TOKEN: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+    SKILL_SCRIPT_TIMEOUT_MS: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().int().min(1_000).max(60_000).default(15_000),
+    ),
+    CODE_ANALYSIS_TIMEOUT_MS: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().int().min(1_000).max(60_000).default(20_000),
+    ),
+    CODE_ANALYSIS_MAX_IMAGES: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().int().min(0).max(8).default(4),
+    ),
+    CODE_ANALYSIS_MAX_IMAGE_BYTES: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().int().min(1024).max(5 * 1024 * 1024).default(2 * 1024 * 1024),
+    ),
+    SKILL_SCRIPT_MAX_INPUT_ROWS: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().int().min(1).max(200_000).default(50_000),
+    ),
+    SKILL_SCRIPT_MAX_OUTPUT_ROWS: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().int().min(1).max(200_000).default(50_000),
+    ),
+    SKILL_SCRIPT_MAX_INPUT_BYTES: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().int().min(1024).max(100 * 1024 * 1024).default(20 * 1024 * 1024),
+    ),
+    SKILL_SCRIPT_MAX_OUTPUT_BYTES: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().int().min(1024).max(100 * 1024 * 1024).default(20 * 1024 * 1024),
+    ),
     /** Optional white-label branding overrides (runtime env; defaults keep DataChat branding). */
     APP_TITLE: z.preprocess(emptyToUndefined, z.string().trim().min(1).max(80).optional()),
     APP_SUBTITLE: z.preprocess(emptyToUndefined, z.string().trim().min(1).max(120).optional()),
@@ -156,6 +210,20 @@ export interface AppConfig {
   datasourcePluginsStrict?: boolean;
   /** Allow admins to upload offline datasource driver plugins via the UI (default true). */
   allowPluginUpload?: boolean;
+  /** Enable governed Python skill script execution (fail-closed default false). */
+  skillScriptsEnabled?: boolean;
+  /** Enable ad-hoc Python code analysis tool (fail-closed default false). */
+  codeAnalysisEnabled?: boolean;
+  skillSandboxUrl?: string;
+  skillSandboxToken?: string;
+  skillScriptTimeoutMs?: number;
+  codeAnalysisTimeoutMs?: number;
+  codeAnalysisMaxImages?: number;
+  codeAnalysisMaxImageBytes?: number;
+  skillScriptMaxInputRows?: number;
+  skillScriptMaxOutputRows?: number;
+  skillScriptMaxInputBytes?: number;
+  skillScriptMaxOutputBytes?: number;
   /** Optional custom app title (default "DataChat"). */
   appTitle?: string;
   /** Optional custom sidebar subtitle (default "数据工作台"). */
@@ -216,6 +284,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       .filter(Boolean),
     datasourcePluginsStrict: parsed.DATASOURCE_PLUGINS_STRICT,
     allowPluginUpload: parsed.ALLOW_PLUGIN_UPLOAD,
+    skillScriptsEnabled: parsed.SKILL_SCRIPTS_ENABLED,
+    codeAnalysisEnabled: parsed.CODE_ANALYSIS_ENABLED,
+    skillSandboxUrl: parsed.SKILL_SANDBOX_URL ?? parsed.SANDBOX_URL,
+    skillSandboxToken: parsed.SKILL_SANDBOX_TOKEN ?? parsed.SANDBOX_TOKEN,
+    skillScriptTimeoutMs: parsed.SKILL_SCRIPT_TIMEOUT_MS,
+    codeAnalysisTimeoutMs: parsed.CODE_ANALYSIS_TIMEOUT_MS,
+    codeAnalysisMaxImages: parsed.CODE_ANALYSIS_MAX_IMAGES,
+    codeAnalysisMaxImageBytes: parsed.CODE_ANALYSIS_MAX_IMAGE_BYTES,
+    skillScriptMaxInputRows: parsed.SKILL_SCRIPT_MAX_INPUT_ROWS,
+    skillScriptMaxOutputRows: parsed.SKILL_SCRIPT_MAX_OUTPUT_ROWS,
+    skillScriptMaxInputBytes: parsed.SKILL_SCRIPT_MAX_INPUT_BYTES,
+    skillScriptMaxOutputBytes: parsed.SKILL_SCRIPT_MAX_OUTPUT_BYTES,
     appTitle: parsed.APP_TITLE,
     appSubtitle: parsed.APP_SUBTITLE,
     appIcon: parsed.APP_ICON,

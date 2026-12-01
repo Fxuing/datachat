@@ -96,6 +96,18 @@ describe("parseChatMarkdown", () => {
     ]);
   });
 
+  it("parses image placeholders in both chat and report markdown with optional labels", () => {
+    expect(parseChatMarkdown("分布图：\n\n[[image:img-1]]\n\n[[image:img-2| 回归拟合图 ]]")).toEqual([
+      { type: "markdown", content: "分布图：\n\n" },
+      { type: "image", artifactId: "img-1" },
+      { type: "markdown", content: "\n\n" },
+      { type: "image", artifactId: "img-2", label: "回归拟合图" },
+    ]);
+    expect(parseReportMarkdown("[[image:img-1|箱线图]]")).toEqual([
+      { type: "image", artifactId: "img-1", label: "箱线图" },
+    ]);
+  });
+
   it("parses report placeholders in chat and keeps them literal in reports or with pipe labels", () => {
     expect(parseChatMarkdown("已生成：\n\n[[report:rep-1]]\n\n请查看。")).toEqual([
       { type: "markdown", content: "已生成：\n\n" },

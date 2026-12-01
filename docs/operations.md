@@ -36,18 +36,28 @@
 | `APP_ICON` | 否 | 自定义品牌图标，支持 `http(s)://` URL、站点相对路径（如 `/custom/logo.svg`）或服务端容器/本地图片文件路径（如 `/data/branding/logo.png`，支持 `.svg`/`.png`/`.jpg`/`.webp`/`.ico`/`.gif`，≤ 5 MB）；留空默认 `/logo.svg` |
 | `APP_FAVICON` | 否 | 自定义浏览器标签页图标，规则同 `APP_ICON`；留空时若已配 `APP_ICON` 则自动复用，均未配时默认 `/favicon.svg` |
 | `BILI_NATIVE_PI` | 否 | 设为 `0` 可关闭内置 `billion-context` 上下文压缩插件 |
+| `COMPOSE_PROFILES` | 否 | 设为 `sandbox` 时，执行 `docker compose up -d` 会一并启动无网 Python 沙盒容器（等价于传 `--profile sandbox`） |
+| `CODE_ANALYSIS_ENABLED` | 否 | 是否允许对话在隔离沙盒内执行即席 Python 代码分析（`python_analyze`），默认 `false` |
+| `SKILL_SCRIPTS_ENABLED` | 否 | 是否允许执行已审核的技能 Python 脚本（`run_skill_script`），默认 `false` |
+| `SKILL_SANDBOX_URL` | 否 | 沙盒服务地址（Docker Compose 默认通过共享卷 `unix:///run/datachat-sandbox/sandbox.sock` 连接；本地联调可用 `http://127.0.0.1:8090`） |
+| `SKILL_SANDBOX_TOKEN` | 否 | 沙盒 HTTP Bearer 鉴权密钥（Compose Unix Socket 无网模式下可留空） |
 
 ---
 
 ## Docker Compose 部署
 
-单机部署由 `server`（Node + Pi SDK + SQLite）和 `web`（nginx 托管 SPA 并反代 `/api`）组成：
+单机默认部署由 `server`（Node + Pi SDK + SQLite）和 `web`（nginx 托管 SPA 并反代 `/api`）组成；如需启用 Python 代码分析或技能脚本执行，可按需开启 `sandbox` profile（无网络隔离容器）：
 
 ```bash
 cp deploy/env.example .env
 # 必填：APP_SECRET（>=32 字符）、ADMIN_PASSWORD（>=8 字符）
 # 生产环境务必设置 APP_ORIGIN 为实际访问地址（包含端口）
 docker compose up -d --build
+
+# 如需同时启用隔离 Python 沙盒，先在 .env 设置：
+#   CODE_ANALYSIS_ENABLED=true（按需还可加 SKILL_SCRIPTS_ENABLED=true）
+#   以及 COMPOSE_PROFILES=sandbox（或启动时传入 --profile sandbox）
+docker compose --profile sandbox up -d --build
 ```
 
 ### 自动发布多架构镜像（GHCR 与 Docker Hub）
@@ -55,19 +65,19 @@ docker compose up -d --build
 仓库已内置两条镜像发布 workflow，支持 `linux/amd64` + `linux/arm64` 双架构增量分层发布：
 
 - **服务端生产依赖基础镜像（[`docker-base.yml`](../.github/workflows/docker-base.yml) + [`deploy/Dockerfile.base`](../deploy/Dockerfile.base)）**：仅包含 `@datachat/server` 生产依赖（剔除前端与开发测试依赖，使用 `COPY --chown=node:node` 避免 OverlayFS 双倍拷贝），按 [`deploy/base-hash.sh`](../deploy/base-hash.sh) 生成内容哈希标签 `datachat-server-base:deps-<hash>`。仅在 `pnpm-lock.yaml`、`package.json` 或 `Dockerfile.base` 变更时自动重建。
-- **应用镜像（[`docker.yml`](../.github/workflows/docker.yml) + [`deploy/Dockerfile`](../deploy/Dockerfile)）**：推送版本标签（如 `git tag v0.2.0 && git push origin v0.2.0`）或在 GitHub Actions 手动运行 **Docker Images** workflow 时，`prepare-base` 作业会自动复用（或在缺失时补建）对应 `deps-<hash>` 基础镜像；业务代码变更时 `datachat-server` 只叠加约 2–5 MB 的编译产物层，线上 `docker compose pull` 自动复用底层依赖缓存。
-- **GitHub Container Registry（GHCR，零配置默认开启）**：自动推送至 `ghcr.io/<owner>/datachat-server-base`、`ghcr.io/<owner>/datachat-server` 与 `ghcr.io/<owner>/datachat-web`。
+- **应用镜像（[`docker.yml`](../.github/workflows/docker.yml) + [`deploy/Dockerfile`](../deploy/Dockerfile) + [`deploy/Dockerfile.sandbox`](../deploy/Dockerfile.sandbox)）**：推送版本标签（如 `git tag v0.2.0 && git push origin v0.2.0`）或在 GitHub Actions 手动运行 **Docker Images** workflow 时，`prepare-base` 作业会自动复用（或在缺失时补建）对应 `deps-<hash>` 基础镜像，并并行构建发布 `datachat-server`、`datachat-web` 与 `datachat-sandbox`；业务代码变更时 `datachat-server` 只叠加约 2–5 MB 的编译产物层，线上 `docker compose pull` 自动复用底层依赖缓存。
+- **GitHub Container Registry（GHCR，零配置默认开启）**：自动推送至 `ghcr.io/<owner>/datachat-server-base`、`ghcr.io/<owner>/datachat-server`、`ghcr.io/<owner>/datachat-web` 与 `ghcr.io/<owner>/datachat-sandbox`。
 - **Docker Hub（可选双推）**：在 GitHub 仓库的 `Settings → Secrets and variables → Actions` 中添加两个 Secret：
   - `DOCKERHUB_USERNAME`：你的 Docker Hub 用户名
   - `DOCKERHUB_TOKEN`：在 Docker Hub 账号安全页创建的 Access Token（Read & Write 权限）
-  配置完成后，同一套 workflow 会自动同时推送到 `docker.io/<DOCKERHUB_USERNAME>/datachat-server-base`、`datachat-server` 与 `datachat-web`。
-- **本地源码构建**：执行 `docker compose up -d --build` 无需配置外部基础镜像，`SERVER_BASE_IMAGE` 默认回退到 `deploy/Dockerfile` 内的本地 `runtime-base` 阶段。
+  配置完成后，同一套 workflow 会自动同时推送到 `docker.io/<DOCKERHUB_USERNAME>/datachat-server-base`、`datachat-server`、`datachat-web` 与 `datachat-sandbox`。
+- **本地源码构建**：执行 `docker compose up -d --build` 无需配置外部基础镜像，`SERVER_BASE_IMAGE` 默认回退到 `deploy/Dockerfile` 内的本地 `runtime-base` 阶段；如启用 `sandbox` profile，同时构建 `deploy/Dockerfile.sandbox`。
 
 ### 使用离线/预构建镜像
 
 ```bash
-# 构建机导出
-docker save datachat-server:<tag> datachat-web:<tag> | gzip -1 > datachat-images-<tag>.tar.gz
+# 构建机导出（如需沙盒一并加上 datachat-sandbox:<tag>）
+docker save datachat-server:<tag> datachat-web:<tag> datachat-sandbox:<tag> | gzip -1 > datachat-images-<tag>.tar.gz
 
 # 目标服务器加载并启动
 docker load -i datachat-images-<tag>.tar.gz
@@ -104,7 +114,7 @@ node scripts/smoke-server.mjs   # 需先 pnpm -r build；校验 /api/health 与 
 
 ### 角色、权限与行级数据范围
 
-- **RBAC**：包含 6 个功能权限（`chat.use`、`skill.use`、`mcp.use`、`report.create`、`share.create`、`export.data`）和 9 个系统管理权限。
+- **RBAC**：包含 8 个功能权限（`chat.use`、`skill.use`、`skill.script.run`、`analysis.code.run`、`mcp.use`、`report.create`、`share.create`、`export.data`）和 9 个系统管理权限。
 - **部门与行级权限**：管理员在「管理 → 部门」维护部门树与部门数据源授权，在数据源配置「行级权限」表策略；查询在 SQL 守卫后、执行前改写为派生表过滤，未分类表或缺失映射默认拒绝，历史结果按执行时的部门快照鉴权。详见 [部门与行级数据权限](subsystems/data-scope.md)。
 
 ### Excel / CSV 临时文件分析

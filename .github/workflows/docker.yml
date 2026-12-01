@@ -14,8 +14,10 @@ on:
     paths:
       - "deploy/Dockerfile"
       - "deploy/Dockerfile.base"
+      - "deploy/Dockerfile.sandbox"
       - "deploy/base-hash.sh"
       - "deploy/nginx.conf"
+      - "apps/sandbox/**"
       - "docker-compose.yml"
       - "package.json"
       - "pnpm-lock.yaml"
@@ -134,11 +136,17 @@ jobs:
       matrix:
         include:
           - name: server
+            dockerfile: deploy/Dockerfile
             target: runtime
             image: datachat-server
           - name: web
+            dockerfile: deploy/Dockerfile
             target: web
             image: datachat-web
+          - name: sandbox
+            dockerfile: deploy/Dockerfile.sandbox
+            target: ""
+            image: datachat-sandbox
 
     steps:
       - uses: actions/checkout@v4
@@ -217,12 +225,11 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          file: deploy/Dockerfile
+          file: ${{ matrix.dockerfile }}
           target: ${{ matrix.target }}
           platforms: ${{ github.event_name == 'pull_request' && 'linux/amd64' || 'linux/arm64,linux/amd64' }}
           push: ${{ github.event_name != 'pull_request' }}
-          build-args: |
-            SERVER_BASE_IMAGE=${{ steps.images.outputs.base_image }}
+          build-args: ${{ matrix.name == 'server' && format('SERVER_BASE_IMAGE={0}', steps.images.outputs.base_image) || '' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.name }}

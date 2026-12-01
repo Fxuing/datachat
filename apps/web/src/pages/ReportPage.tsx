@@ -19,6 +19,7 @@ import remarkGfm from "remark-gfm";
 import { AppShell } from "../components/AppShell";
 import { ConfirmDialog } from "../components/admin/ConfirmDialog";
 import { ConversationSidebar } from "../components/chat/ConversationSidebar";
+import { ImageCard, imageTitleFromSpec } from "../components/chat/ImageCard";
 import { ShareDialog } from "../components/ShareDialog";
 import { ReportExportFab } from "../components/report/ReportExportFab";
 import { ReportToc, useReportTocActive } from "../components/report/ReportToc";
@@ -240,7 +241,15 @@ function MissingArtifact({ artifactId, message }: { artifactId: string; message?
   );
 }
 
-function ReportArtifact({ artifactId, listed }: { artifactId: string; listed: boolean }) {
+function ReportArtifact({
+  artifactId,
+  listed,
+  titleOverride,
+}: {
+  artifactId: string;
+  listed: boolean;
+  titleOverride?: string;
+}) {
   const detailQuery = useQuery({
     queryKey: queryKeys.artifact(artifactId),
     queryFn: () => getArtifact(artifactId),
@@ -255,6 +264,14 @@ function ReportArtifact({ artifactId, listed }: { artifactId: string; listed: bo
   const artifact = detailQuery.data;
   if (artifact.kind === "chart") {
     return <ReportChart spec={artifact.spec} rowCount={artifact.rowCount} />;
+  }
+  if (artifact.kind === "image") {
+    return (
+      <ImageCard
+        artifactId={artifact.id}
+        title={titleOverride ?? imageTitleFromSpec(artifact.spec)}
+      />
+    );
   }
   if (artifact.kind === "excel") {
     return <MissingArtifact artifactId={artifact.id} message="报告不支持内嵌 Excel 文件。" />;
@@ -593,6 +610,7 @@ export default function ReportPage() {
                         key={`${segment.artifactId}-${index}`}
                         artifactId={segment.artifactId}
                         listed={report.artifactIds.includes(segment.artifactId)}
+                        titleOverride={segment.type === "image" ? segment.label : undefined}
                       />
                     ),
                   )}
@@ -632,6 +650,7 @@ export default function ReportPage() {
                     key={`${segment.artifactId}-${index}`}
                     artifactId={segment.artifactId}
                     listed={report.artifactIds.includes(segment.artifactId)}
+                    titleOverride={segment.type === "image" ? segment.label : undefined}
                   />
                 ),
               )}

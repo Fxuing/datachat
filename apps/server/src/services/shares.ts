@@ -38,6 +38,11 @@ export interface CreatedShare {
   expiresAt: number;
 }
 
+export interface PublicShareImage {
+  artifactId: string;
+  title: string;
+}
+
 export interface PublicShareMessage {
   role: "user" | "assistant";
   text: string;
@@ -45,6 +50,7 @@ export interface PublicShareMessage {
   columns?: ColumnInfo[];
   rows?: unknown[][];
   chart?: unknown;
+  image?: PublicShareImage;
 }
 
 export interface PublicConversationShare {
@@ -56,7 +62,7 @@ export interface PublicConversationShare {
 
 export interface PublicReportArtifact {
   id: string;
-  kind: "result" | "chart";
+  kind: "result" | "chart" | "image";
   columns?: ColumnInfo[];
   rows?: unknown[][];
   spec?: unknown;
@@ -133,6 +139,18 @@ export interface ResolveShareReportInput {
   /** Clock seam for tests. */
   now?: () => number;
 }
+
+export interface ResolveShareImageInput {
+  db: Db;
+  artifacts: ArtifactStore;
+  token: string;
+  artifactId: string;
+  now?: () => number;
+}
+
+export type ResolveShareImageResult =
+  | { ok: true; buffer: Buffer }
+  | { ok: false; code: "SHARE_GONE" | "SHARE_DISABLED_BY_SCOPE" | "ARTIFACT_GONE"; message: string };
 
 export interface RevokeShareInput {
   db: Db;
@@ -439,6 +457,71 @@ export async function resolveShareReport(
   return { ok: true, share: await buildReportShare(input.artifacts, report) };
 }
 
+/**
+ * Serve an image artifact scoped strictly to an active public share (report or conversation),
+ * preserving department data-scope revocation and refusing cross-conversation probing.
+ */
+export async function resolveShareImage(
+  input: ResolveShareImageInput,
+): Promise<ResolveShareImageResult> {
+  const now = input.now?.() ?? Date.now();
+  const share = input.db
+    .select()
+    .from(shares)
+    .where(eq(shares.tokenHash, hashShareToken(input.token)))
+    .get();
+
+  if (!share || share.revokedAt !== null || share.expiresAt <= now) {
+    return { ok: false, code: "SHARE_GONE", message: SHARE_GONE_MESSAGE };
+  }
+
+  if (
+    shareTargetScopeEnforced(
+      input.db,
+      share.conversationId ?? undefined,
+      share.reportId ?? undefined,
+      share.dashboardId ?? undefined,
+    )
+  ) {
+    return {
+      ok: false,
+      code: "SHARE_DISABLED_BY_SCOPE",
+      message: "该数据源已启用部门数据权限，分享已失效",
+    };
+  }
+
+  const meta = input.artifacts.get(input.artifactId);
+  if (!meta || meta.kind !== "image") {
+    return { ok: false, code: "SHARE_GONE", message: SHARE_GONE_MESSAGE };
+  }
+
+  if (share.reportId) {
+    const report = findReport(input.db, share.reportId);
+    if (!report || !parseReportArtifactIds(report).includes(meta.id)) {
+      return { ok: false, code: "SHARE_GONE", message: SHARE_GONE_MESSAGE };
+    }
+  } else if (share.conversationId) {
+    if (meta.conversationId !== share.conversationId) {
+      return { ok: false, code: "SHARE_GONE", message: SHARE_GONE_MESSAGE };
+    }
+  } else {
+    return { ok: false, code: "SHARE_GONE", message: SHARE_GONE_MESSAGE };
+  }
+
+  try {
+    const loaded = await input.artifacts.readImage(meta.id);
+    if (!loaded) {
+      return { ok: false, code: "ARTIFACT_GONE", message: "图片文件已丢失" };
+    }
+    return { ok: true, buffer: loaded.buffer };
+  } catch (err) {
+    if (err instanceof Error && (err as NodeJS.ErrnoException).code === "ENOENT") {
+      return { ok: false, code: "ARTIFACT_GONE", message: "图片文件已丢失" };
+    }
+    throw err;
+  }
+}
+
 interface MessageGroup {
   createdAt: number;
   user: string | null;
@@ -447,6 +530,7 @@ interface MessageGroup {
   sqls: string[];
   results: { artifactId: string; columns: ColumnInfo[]; rows: unknown[][] }[];
   charts: { artifactId: string; spec: unknown }[];
+  images: { artifactId: string; title: string }[];
   pendingReportTools: Map<string, string[]>;
   reportArtifactIds: Set<string>;
 }
@@ -473,6 +557,7 @@ function groupFor(groups: Map<string, MessageGroup>, runId: string, createdAt: n
     sqls: [],
     results: [],
     charts: [],
+    images: [],
     pendingReportTools: new Map(),
     reportArtifactIds: new Set(),
   };
@@ -517,6 +602,12 @@ function applyEvent(group: MessageGroup, event: RunEvent): void {
         spec: event.payload.spec,
       });
       break;
+    case "image":
+      group.images.push({
+        artifactId: event.payload.imageArtifactId,
+        title: event.payload.title,
+      });
+      break;
     case "tool_start":
       if (event.payload.name === "create_report") {
         group.pendingReportTools.set(
@@ -537,10 +628,37 @@ function applyEvent(group: MessageGroup, event: RunEvent): void {
 }
 
 const INLINE_PLACEHOLDER_RE =
-  /\[\[(artifact|chart|result|excel|report):([^\]\s|]+)(?:\|([^\]\r\n]*))?\]\]/g;
+  /\[\[(artifact|chart|result|excel|report|image):([^\]\s|]+)(?:\|([^\]\r\n]*))?\]\]/g;
 
 function cleanShareText(text: string): string {
   return text.replace(/\n{3,}/g, "\n\n").trim();
+}
+
+function resolveImageFromStore(
+  artifactId: string,
+  imagesById: Map<string, string>,
+  artifacts: ArtifactStore,
+  conversationId: string,
+): { found: true; image: PublicShareImage } | { found: false } {
+  if (imagesById.has(artifactId)) {
+    return { found: true, image: { artifactId, title: imagesById.get(artifactId)! } };
+  }
+  const meta = artifacts.get(artifactId);
+  if (!meta || meta.conversationId !== conversationId || meta.kind !== "image") {
+    return { found: false };
+  }
+  let title = "统计图表";
+  if (meta.specJson) {
+    try {
+      const parsed = JSON.parse(meta.specJson) as { title?: unknown };
+      if (typeof parsed.title === "string" && parsed.title.trim()) {
+        title = parsed.title.trim();
+      }
+    } catch {
+      // Fallback title.
+    }
+  }
+  return { found: true, image: { artifactId, title } };
 }
 
 function resolveChartSpecFromStore(
@@ -564,7 +682,7 @@ function resolveChartSpecFromStore(
 }
 
 interface ParsedInlineShareSegment {
-  type: "text" | "artifact" | "chart" | "result" | "excel" | "report";
+  type: "text" | "artifact" | "chart" | "result" | "excel" | "report" | "image";
   text?: string;
   artifactId?: string;
   label?: string;
@@ -581,14 +699,14 @@ function parseInlineShareSegments(rawText: string): ParsedInlineShareSegment[] {
     const kind = match[1];
     const artifactId = match[2]?.trim();
     const rawLabel = match[3];
-    if (!artifactId || (kind !== "result" && rawLabel !== undefined)) {
+    if (!artifactId || (kind !== "result" && kind !== "image" && rawLabel !== undefined)) {
       segments.push({ type: "text", text: match[0] });
     } else if (kind === "chart" || kind === "excel" || kind === "report" || kind === "artifact") {
       segments.push({ type: kind, artifactId });
-    } else if (kind === "result") {
+    } else if (kind === "result" || kind === "image") {
       const label = rawLabel?.trim();
       segments.push({
-        type: "result",
+        type: kind,
         artifactId,
         ...(label ? { label } : {}),
       });
@@ -619,6 +737,7 @@ function buildConversationShare(
 
   const orderedGroups = [...groups.values()].sort((a, b) => a.createdAt - b.createdAt);
   const chartsById = new Map<string, unknown>();
+  const imagesById = new Map<string, string>();
   const resultsById = new Map<string, { columns: ColumnInfo[]; rows: unknown[][] }>();
   for (const group of orderedGroups) {
     for (const result of group.results) {
@@ -626,6 +745,9 @@ function buildConversationShare(
     }
     for (const chart of group.charts) {
       chartsById.set(chart.artifactId, chart.spec);
+    }
+    for (const image of group.images) {
+      imagesById.set(image.artifactId, image.title);
     }
   }
 
@@ -641,6 +763,7 @@ function buildConversationShare(
     for (const segment of inlineSegments) {
       if (
         (segment.type === "chart" ||
+          segment.type === "image" ||
           segment.type === "result" ||
           segment.type === "artifact" ||
           segment.type === "excel") &&
@@ -650,8 +773,8 @@ function buildConversationShare(
       }
     }
 
-    // Emit unreferenced results/charts first (backwards compatibility for turns without markers),
-    // skipping charts bundled exclusively into reports.
+    // Emit unreferenced results/charts/images first (backwards compatibility for turns without markers),
+    // skipping charts/images bundled exclusively into reports.
     for (const result of group.results) {
       if (referencedArtifactIds.has(result.artifactId)) continue;
       messages.push({
@@ -669,6 +792,15 @@ function buildConversationShare(
         continue;
       }
       messages.push({ role: "assistant", text: "", chart: chart.spec });
+    }
+    for (const image of group.images) {
+      if (
+        referencedArtifactIds.has(image.artifactId) ||
+        group.reportArtifactIds.has(image.artifactId)
+      ) {
+        continue;
+      }
+      messages.push({ role: "assistant", text: "", image });
     }
 
     let textBuffer = "";
@@ -720,6 +852,25 @@ function buildConversationShare(
         }
         continue;
       }
+      if (segment.type === "image") {
+        const resolved = resolveImageFromStore(
+          artifactId,
+          imagesById,
+          artifacts,
+          conversation.id,
+        );
+        if (resolved.found) {
+          flushTextBuffer();
+          messages.push({
+            role: "assistant",
+            text: "",
+            image: segment.label
+              ? { artifactId, title: segment.label }
+              : resolved.image,
+          });
+        }
+        continue;
+      }
       // segment.type === "artifact"
       const chart = resolveChartSpecFromStore(
         artifactId,
@@ -730,6 +881,17 @@ function buildConversationShare(
       if (chart.found) {
         flushTextBuffer();
         messages.push({ role: "assistant", text: "", chart: chart.spec });
+        continue;
+      }
+      const img = resolveImageFromStore(
+        artifactId,
+        imagesById,
+        artifacts,
+        conversation.id,
+      );
+      if (img.found) {
+        flushTextBuffer();
+        messages.push({ role: "assistant", text: "", image: img.image });
         continue;
       }
       const result = resultsById.get(artifactId);
@@ -782,6 +944,18 @@ async function buildReportShare(
         }
       }
       items.push({ id, kind: "chart", ...(spec !== undefined ? { spec } : {}) });
+      continue;
+    }
+    if (meta.kind === "image") {
+      let spec: unknown;
+      if (meta.specJson) {
+        try {
+          spec = JSON.parse(meta.specJson) as unknown;
+        } catch {
+          spec = undefined;
+        }
+      }
+      items.push({ id, kind: "image", ...(spec !== undefined ? { spec } : {}) });
       continue;
     }
     if (meta.kind === "excel") continue;

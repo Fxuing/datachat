@@ -415,6 +415,26 @@ export interface ChatSql {
   status: "ok" | "rejected" | "error";
 }
 
+export interface ChatCodeAnalysis {
+  toolCallId: string;
+  mode: "python" | "skill_script";
+  title?: string;
+  skill?: string;
+  script?: string;
+  code?: string;
+  inputArtifactIds: string[];
+  status: "ok" | "error" | "timeout" | "rejected";
+  durationMs: number;
+  exitCode?: number | null;
+  stdout?: string;
+  stderr?: string;
+  summary?: unknown;
+  resultArtifactId?: string;
+  imageArtifactIds?: string[];
+  auditId?: string;
+  error?: string;
+}
+
 export interface ChatResult {
   artifactId: string;
   columns: Column[];
@@ -452,6 +472,7 @@ export interface ChatMessage {
   tools: ChatTool[];
   results: ChatResult[];
   sqls: ChatSql[];
+  codeAnalyses?: ChatCodeAnalysis[];
   reports?: ChatReport[];
   /** Department range that filtered this run; null when nothing was rewritten. */
   scope?: { departments: string[] } | null;
@@ -461,15 +482,15 @@ export interface ChatMessage {
   createdAt: number;
 }
 
-/** Chart/result artifact metadata attached to a conversation history response. */
+/** Chart/result/excel/image artifact metadata attached to a conversation history response. */
 export interface ChatArtifact {
   id: string;
   runId: string | null;
-  kind: "result" | "chart" | "excel";
+  kind: "result" | "chart" | "excel" | "image";
   columns: Column[];
   rowCount: number;
   truncated: boolean;
-  /** Persisted ECharts spec for `kind="chart"`; null when unavailable. */
+  /** Persisted spec metadata for `chart`/`excel`/`image`; null when unavailable. */
   spec: unknown;
   createdAt: number;
 }
@@ -490,13 +511,21 @@ export interface ConversationDetail {
 
 export interface ArtifactDetail {
   id: string;
-  kind: "result" | "chart" | "excel";
+  kind: "result" | "chart" | "excel" | "image";
   conversationId: string | null;
   rowCount: number;
   truncated: boolean;
   columns: Column[];
   createdAt: number;
   spec: unknown;
+}
+
+export function artifactImageUrl(artifactId: string): string {
+  return `/api/artifacts/${encodeURIComponent(artifactId)}/image`;
+}
+
+export function publicShareImageUrl(token: string, artifactId: string): string {
+  return `/api/public/shares/${encodeURIComponent(token)}/images/${encodeURIComponent(artifactId)}`;
 }
 
 export interface ArtifactRowsPage {
@@ -507,6 +536,24 @@ export interface ArtifactRowsPage {
 
 export type SkillScope = "global" | "datasource";
 
+export interface AdminSkillFileMeta {
+  path: string;
+  sizeBytes: number;
+  isText: boolean;
+  isScript: boolean;
+  executable?: boolean;
+  approved?: boolean;
+  approvedBy?: string | null;
+  approvedAt?: number | null;
+  sha256: string;
+  updatedAt: number;
+}
+
+export interface AdminSkillFileDetail extends AdminSkillFileMeta {
+  content: string | null;
+  truncated: boolean;
+}
+
 /** Skill row used by the admin list; deliberately excludes the markdown content. */
 export interface AdminSkill {
   id: string;
@@ -516,11 +563,47 @@ export interface AdminSkill {
   datasourceId: string | null;
   enabled: boolean;
   updatedAt: number;
+  fileCount?: number;
+  scriptCount?: number;
+  approvedScriptCount?: number;
 }
 
 export interface AdminSkillDetail extends AdminSkill {
   content: string;
   createdAt: number;
+  files?: AdminSkillFileMeta[];
+  contentInvalid?: boolean;
+}
+
+export interface SkillImportConflict {
+  id: string;
+  scope: SkillScope;
+  datasourceId: string | null;
+}
+
+export interface SkillImportPreviewFile extends Omit<AdminSkillFileMeta, "updatedAt"> {
+  previewContent?: string | null;
+  previewTruncated?: boolean;
+}
+
+export interface SkillImportPreview {
+  name: string;
+  nameValid: boolean;
+  description: string;
+  content: string;
+  skillMdLength: number;
+  fileCount: number;
+  scriptCount: number;
+  totalBytes: number;
+  files: SkillImportPreviewFile[];
+  warnings: string[];
+  existingConflicts: SkillImportConflict[];
+}
+
+export interface SkillImportResult {
+  skill: AdminSkillDetail;
+  replaced: boolean;
+  warnings: string[];
 }
 
 export interface SkillInput {
@@ -1636,6 +1719,8 @@ export type AuditActionValue =
   | "datasource_delete"
   | "grant_update"
   | "skill_change"
+  | "skill_script_run"
+  | "code_analysis_run"
   | "mcp_change"
   | "role_change"
   | "ops";
@@ -1942,6 +2027,88 @@ export function seedSkills(): Promise<{ imported: number; skipped: number }> {
   return apiRequest("/api/admin/skills/seed", { method: "POST" });
 }
 
+export function previewSkillImport(file: File): Promise<{ preview: SkillImportPreview }> {
+  const formData = new FormData();
+  formData.append("file", file);
+  return apiRequest("/api/admin/skills/import/preview", {
+    method: "POST",
+    body: formData,
+  });
+}
+
+export function importSkillPackage(input: {
+  file: File;
+  name: string;
+  description: string;
+  scope: SkillScope;
+  datasourceId?: string | null;
+  enabled?: boolean;
+  replace?: boolean;
+}): Promise<SkillImportResult> {
+  const formData = new FormData();
+  formData.append("name", input.name);
+  formData.append("description", input.description);
+  formData.append("scope", input.scope);
+  if (input.scope === "datasource" && input.datasourceId) {
+    formData.append("datasourceId", input.datasourceId);
+  }
+  formData.append("enabled", input.enabled === false ? "false" : "true");
+  if (input.replace) {
+    formData.append("replace", "true");
+  }
+  formData.append("file", input.file);
+  return apiRequest("/api/admin/skills/import", {
+    method: "POST",
+    body: formData,
+  });
+}
+
+export function getSkillFile(
+  skillId: string,
+  relPath: string,
+): Promise<{ file: AdminSkillFileDetail }> {
+  return apiRequest(
+    `/api/admin/skills/${encodeURIComponent(skillId)}/files?path=${encodeURIComponent(relPath)}`,
+  );
+}
+
+export function upsertSkillFile(
+  skillId: string,
+  input: { path: string; content: string },
+): Promise<{ file: AdminSkillFileDetail }> {
+  return apiRequest(`/api/admin/skills/${encodeURIComponent(skillId)}/files`, {
+    method: "PUT",
+    body: JSON.stringify(input),
+  });
+}
+
+export function deleteSkillFile(skillId: string, relPath: string): Promise<{ ok: boolean }> {
+  return apiRequest(
+    `/api/admin/skills/${encodeURIComponent(skillId)}/files?path=${encodeURIComponent(relPath)}`,
+    { method: "DELETE" },
+  );
+}
+
+export function approveSkillScript(
+  skillId: string,
+  input: { path: string; sha256: string },
+): Promise<{ file: AdminSkillFileMeta }> {
+  return apiRequest(`/api/admin/skills/${encodeURIComponent(skillId)}/files/approve`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function revokeSkillScript(
+  skillId: string,
+  input: { path: string },
+): Promise<{ file: AdminSkillFileMeta }> {
+  return apiRequest(`/api/admin/skills/${encodeURIComponent(skillId)}/files/revoke`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
 export type McpTransport = "stdio" | "http";
 export type McpScope = "global" | "datasource";
 
@@ -2128,6 +2295,11 @@ export function markAllNotificationsRead(): Promise<{ marked: number }> {
   return apiRequest("/api/notifications/read-all", { method: "POST" });
 }
 
+export interface PublicShareImage {
+  artifactId: string;
+  title: string;
+}
+
 export interface PublicShareMessage {
   role: "user" | "assistant";
   text: string;
@@ -2135,6 +2307,7 @@ export interface PublicShareMessage {
   columns?: Column[];
   rows?: unknown[][];
   chart?: unknown;
+  image?: PublicShareImage;
 }
 
 export interface PublicConversationShare {
@@ -2146,7 +2319,7 @@ export interface PublicConversationShare {
 
 export interface PublicReportArtifact {
   id: string;
-  kind: "result" | "chart";
+  kind: "result" | "chart" | "image";
   columns?: Column[];
   rows?: unknown[][];
   spec?: unknown;

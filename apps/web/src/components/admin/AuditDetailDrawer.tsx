@@ -25,6 +25,8 @@ export const AUDIT_ACTION_LABELS: Record<AuditEntry["action"], string> = {
   datasource_delete: "删除数据源",
   grant_update: "更新授权",
   skill_change: "技能变更",
+  skill_script_run: "技能脚本执行",
+  code_analysis_run: "代码分析",
   mcp_change: "MCP 变更",
   role_change: "角色变更",
   ops: "运维操作",
@@ -92,13 +94,23 @@ export function AuditDetailDrawer({
           </dl>
 
           <section className="mt-6">
-            <h3 className="text-xs font-medium uppercase tracking-wide text-muted">SQL</h3>
+            <h3 className="text-xs font-medium uppercase tracking-wide text-muted">
+              {entry.action === "code_analysis_run"
+                ? "Python 代码"
+                : entry.action === "skill_script_run"
+                  ? "脚本路径"
+                  : "SQL"}
+            </h3>
             {entry.sqlText ? (
               <pre className="mt-2 overflow-x-auto rounded-md border border-line bg-subtle p-3 text-xs leading-relaxed text-inksoft">
                 {entry.sqlText}
               </pre>
             ) : (
-              <p className="mt-2 text-sm text-muted">无 SQL</p>
+              <p className="mt-2 text-sm text-muted">
+                {entry.action === "code_analysis_run" || entry.action === "skill_script_run"
+                  ? "无内容"
+                  : "无 SQL"}
+              </p>
             )}
           </section>
 

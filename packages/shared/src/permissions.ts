@@ -1,11 +1,22 @@
 export const FUNCTIONAL_PERMISSIONS = [
   "chat.use",
   "skill.use",
+  "skill.script.run",
+  "analysis.code.run",
   "mcp.use",
   "report.create",
   "share.create",
   "export.data",
 ] as const;
+
+export const DEFAULT_MEMBER_PERMISSIONS = [
+  "chat.use",
+  "skill.use",
+  "mcp.use",
+  "report.create",
+  "share.create",
+  "export.data",
+] as const satisfies readonly FunctionalPermission[];
 
 export const SYSTEM_PERMISSIONS = [
   "admin.users",
@@ -29,6 +40,8 @@ export type Permission = (typeof ALL_PERMISSIONS)[number];
 export const PERMISSION_LABELS: Record<Permission, string> = {
   "chat.use": "使用对话",
   "skill.use": "使用技能",
+  "skill.script.run": "执行技能脚本",
+  "analysis.code.run": "执行代码分析",
   "mcp.use": "使用 MCP 工具",
   "report.create": "生成报告",
   "share.create": "创建分享链接",

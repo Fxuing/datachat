@@ -399,4 +399,78 @@ describe("TurnTrace", () => {
     render(<TurnTrace status="aborted" thinking="先确认表结构" />);
     expect(screen.getByRole("button", { name: /本轮已停止/ })).toBeInTheDocument();
   });
+
+  it("renders CodeAnalysisCard for python_analyze and run_skill_script with code, summary, output table, and charts", async () => {
+    const user = userEvent.setup();
+    render(
+      <TurnTrace
+        status="ok"
+        tools={[
+          {
+            toolCallId: "py-1",
+            name: "python_analyze",
+            status: "ok",
+            durationMs: 120,
+          },
+          {
+            toolCallId: "sk-1",
+            name: "run_skill_script",
+            status: "error",
+            durationMs: 45,
+          },
+        ]}
+        codeAnalyses={[
+          {
+            toolCallId: "py-1",
+            mode: "python",
+            title: "相关性回归",
+            code: "import scipy.stats as st\nprint('r2=0.88')",
+            inputArtifactIds: ["in-1"],
+            status: "ok",
+            durationMs: 120,
+            stdout: "r2=0.88",
+            summary: { r2: 0.88 },
+            resultArtifactId: "derived-res-1",
+            imageArtifactIds: ["img-1"],
+          },
+          {
+            toolCallId: "sk-1",
+            mode: "skill_script",
+            skill: "demo-stats",
+            script: "scripts/stats.py",
+            inputArtifactIds: [],
+            status: "timeout",
+            durationMs: 45,
+            error: "脚本执行超时",
+          },
+        ]}
+        results={[
+          {
+            artifactId: "derived-res-1",
+            columns: [{ name: "r2", type: "number" }],
+            rows: [[0.88]],
+            rowCount: 1,
+            truncated: false,
+          },
+        ]}
+        images={[{ artifactId: "img-1", title: "拟合散点图" }]}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /本轮完成/ }));
+    expect(screen.getByText("执行代码分析")).toBeInTheDocument();
+    expect(screen.getByText("技能脚本超时")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /执行代码分析/ }));
+    expect(screen.getByText(/import scipy\.stats as st/)).toBeInTheDocument();
+    expect(screen.getByText("r2=0.88")).toBeInTheDocument();
+    expect(screen.getByText("拟合散点图")).toBeInTheDocument();
+    expect(screen.getByText("1 行 · 1 列")).toBeInTheDocument();
+
+    expect(screen.getByRole("button", { name: /技能脚本超时/ })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    expect(screen.getByText("脚本执行超时")).toBeInTheDocument();
+  });
 });

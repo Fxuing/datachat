@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { FUNCTIONAL_PERMISSIONS } from "@datachat/shared";
+import { DEFAULT_MEMBER_PERMISSIONS } from "@datachat/shared";
 import { createDb, type Db, type DbHandle } from "../src/db/client.js";
 import { migrateDb } from "../src/db/migrate.js";
 import { insertUser } from "../src/db/repositories/users.js";
@@ -135,7 +135,8 @@ describe("resolveUserAccess", () => {
     });
     const access = resolveUserAccess(handle.db, { id: userId, role: "user" });
     expect(access.isAdmin).toBe(false);
-    expect([...access.permissions].sort()).toEqual([...FUNCTIONAL_PERMISSIONS].sort());
+    expect([...access.permissions].sort()).toEqual([...DEFAULT_MEMBER_PERMISSIONS].sort());
+    expect(access.permissions.has("skill.script.run")).toBe(false);
     expect(access.datasourceIds?.size).toBe(0);
     handle.sqlite.close();
   });

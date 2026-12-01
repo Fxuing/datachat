@@ -68,6 +68,7 @@ export const queryKeys = {
   dashboard: (id: string) => ["dashboard", id] as const,
   skills: ["skills"] as const,
   skill: (id: string) => ["skill", id] as const,
+  skillFile: (id: string, path: string) => ["skill-file", id, path] as const,
   mcpServers: ["mcpServers"] as const,
   mcpServer: (id: string) => ["mcpServer", id] as const,
   openApps: ["openApps"] as const,

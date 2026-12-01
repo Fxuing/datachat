@@ -168,6 +168,30 @@ export function serializeArticleForHtml(
     });
   }
 
+  // Inline live authenticated images (e.g. Python statistical charts) when already loaded.
+  const liveImages = articleElement.querySelectorAll("img");
+  const clonedImages = clone.querySelectorAll("img");
+  liveImages.forEach((liveImg, index) => {
+    const clonedImg = clonedImages[index];
+    if (!clonedImg) return;
+    if (liveImg.src.startsWith("data:")) return;
+    if (!liveImg.complete || liveImg.naturalWidth <= 0 || liveImg.naturalHeight <= 0) return;
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = liveImg.naturalWidth;
+      canvas.height = liveImg.naturalHeight;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.drawImage(liveImg, 0, 0);
+      const dataUrl = canvas.toDataURL("image/png");
+      if (dataUrl && dataUrl !== "data:,") {
+        clonedImg.src = dataUrl;
+      }
+    } catch {
+      // Keep original src if canvas serialization fails.
+    }
+  });
+
   // Remove interactive toolbar controls (chart switchers, fullscreen/download buttons).
   clone.querySelectorAll("button, [role='group']").forEach((el) => el.remove());
 

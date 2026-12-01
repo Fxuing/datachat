@@ -21,6 +21,8 @@ export const AUDIT_ACTIONS = [
   "datasource_delete",
   "grant_update",
   "skill_change",
+  "skill_script_run",
+  "code_analysis_run",
   "mcp_change",
 ] as const satisfies readonly AuditAction[];
 

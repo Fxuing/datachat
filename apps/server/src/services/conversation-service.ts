@@ -80,6 +80,26 @@ export interface SqlMessage {
   status: "ok" | "rejected" | "error";
 }
 
+export interface CodeAnalysisMessage {
+  toolCallId: string;
+  mode: "python" | "skill_script";
+  title?: string;
+  skill?: string;
+  script?: string;
+  code?: string;
+  inputArtifactIds: string[];
+  status: "ok" | "error" | "timeout" | "rejected";
+  durationMs: number;
+  exitCode?: number | null;
+  stdout?: string;
+  stderr?: string;
+  summary?: unknown;
+  resultArtifactId?: string;
+  imageArtifactIds?: string[];
+  auditId?: string;
+  error?: string;
+}
+
 export interface ConversationUsage {
   input: number;
   output: number;
@@ -111,6 +131,7 @@ export interface ConversationMessage {
   tools: ToolMessage[];
   results: ConversationResultMessage[];
   sqls: SqlMessage[];
+  codeAnalyses?: CodeAnalysisMessage[];
   reports?: ConversationReportMessage[];
   /** Department range that filtered this run; null when nothing was rewritten. */
   scope: { departments: string[] } | null;
@@ -124,7 +145,7 @@ export interface ConversationMessage {
 export interface ConversationArtifact {
   id: string;
   runId: string | null;
-  kind: "result" | "chart" | "excel";
+  kind: "result" | "chart" | "excel" | "image";
   columns: Column[];
   rowCount: number;
   truncated: boolean;
@@ -160,6 +181,7 @@ interface MessageGroup {
   tools: ToolMessage[];
   results: ConversationResultMessage[];
   sqls: SqlMessage[];
+  codeAnalyses: CodeAnalysisMessage[];
   reports: ConversationReportMessage[];
 }
 
@@ -230,6 +252,7 @@ function groupFor(grouped: Map<string, MessageGroup>, runId: string, createdAt: 
     tools: [],
     results: [],
     sqls: [],
+    codeAnalyses: [],
     reports: [],
   };
   grouped.set(runId, group);
@@ -282,6 +305,14 @@ function applyEvent(group: MessageGroup, event: RunEvent): void {
     case "sql":
       group.sqls.push(event.payload);
       break;
+    case "code_analysis": {
+      const existing = group.codeAnalyses.findIndex(
+        (item) => item.toolCallId === event.payload.toolCallId,
+      );
+      if (existing === -1) group.codeAnalyses.push(event.payload);
+      else group.codeAnalyses[existing] = event.payload;
+      break;
+    }
     case "report": {
       const existing = group.reports.findIndex(
         (item) => item.reportId === event.payload.reportId,
@@ -371,6 +402,7 @@ export function getConversationDetail(
       tools: group.tools,
       results: group.results,
       sqls: group.sqls,
+      ...(group.codeAnalyses.length > 0 ? { codeAnalyses: group.codeAnalyses } : {}),
       ...(group.reports.length > 0 ? { reports: group.reports } : {}),
       scope: toMessageScope(run),
       suggestions,
@@ -381,6 +413,7 @@ export function getConversationDetail(
 
   const referencedChartIds = new Set<string>();
   const referencedExcelIds = new Set<string>();
+  const referencedImageIds = new Set<string>();
   for (const message of messages) {
     const content = message.assistant?.content ?? "";
     for (const match of content.matchAll(/\[\[chart:([^\]\s|]+)\]\]/g)) {
@@ -388,6 +421,9 @@ export function getConversationDetail(
     }
     for (const match of content.matchAll(/\[\[excel:([^\]\s|]+)\]\]/g)) {
       if (match[1]) referencedExcelIds.add(match[1]);
+    }
+    for (const match of content.matchAll(/\[\[image:([^\]\s|]+)(?:\|[^\]\r\n]*)?\]\]/g)) {
+      if (match[1]) referencedImageIds.add(match[1]);
     }
   }
 
@@ -411,7 +447,8 @@ export function getConversationDetail(
         (row.runId === null ||
           !retriedRunIds.has(row.runId) ||
           (row.kind === "chart" && referencedChartIds.has(row.id)) ||
-          (row.kind === "excel" && referencedExcelIds.has(row.id))) &&
+          (row.kind === "excel" && referencedExcelIds.has(row.id)) ||
+          (row.kind === "image" && referencedImageIds.has(row.id))) &&
         (row.runId === null || !viewer || artifactRunVisible(db, row.runId, viewer.isAdmin)),
     );
 
@@ -447,7 +484,7 @@ function parseJson(raw: string): unknown {
 function parseArtifactRow(row: {
   id: string;
   runId: string | null;
-  kind: "result" | "chart" | "excel";
+  kind: "result" | "chart" | "excel" | "image";
   columnsJson: string | null;
   rowCount: number;
   truncated: number;

@@ -2,6 +2,7 @@ import type { ChatArtifact, ChatMessage } from "./api";
 import { parseChatMarkdown, reportsFromMessage } from "./report-markdown";
 import { chartTitleFromSpec } from "../components/chat/ChartCard";
 import { parseExcelSpec } from "../components/chat/ExcelCard";
+import { imageTitleFromSpec } from "../components/chat/ImageCard";
 
 export interface ConversationExportInput {
   title: string;
@@ -64,6 +65,12 @@ export function buildConversationMarkdown(input: ConversationExportInput): strin
             const label = chart ? chartTitleFromSpec(chart.spec) : "图表";
             return `\n> [图表] ${label}\n`;
           }
+          if (segment.type === "image") {
+            const img = artifactMap.get(segment.artifactId);
+            const label =
+              segment.label?.trim() || (img ? imageTitleFromSpec(img.spec) : "统计图表");
+            return `\n> [统计图表] ${label}\n`;
+          }
           if (segment.type === "result") {
             const label = segment.label?.trim() || "查询结果";
             return `\n> [数据表] ${label}\n`;
@@ -87,7 +94,11 @@ export function buildConversationMarkdown(input: ConversationExportInput): strin
             return `\n> [附件] ${parsed ? `${parsed.filename}.xlsx` : "Excel 文件"}\n`;
           }
           const label =
-            art?.kind === "chart" ? chartTitleFromSpec(art.spec) : "查询结果";
+            art?.kind === "chart"
+              ? chartTitleFromSpec(art.spec)
+              : art?.kind === "image"
+                ? imageTitleFromSpec(art.spec)
+                : "查询结果";
           return `\n> [附件] ${label}\n`;
         })
         .join("")

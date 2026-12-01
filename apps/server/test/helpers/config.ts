@@ -21,4 +21,5 @@ export const testConfig: AppConfig = {
   retentionSweepHours: 0,
   mcpAllowPrivateHosts: false,
   trustProxy: false,
+  skillScriptsEnabled: false,
 };

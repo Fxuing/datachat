@@ -18,6 +18,7 @@ import { Button } from "../ui/button";
 import { BrandMark } from "../BrandMark";
 import { ChartCard, chartOptionFromSpec, type ChartDrillDownPoint } from "./ChartCard";
 import { ExcelCard, HistoricalExcel } from "./ExcelCard";
+import { ImageCard } from "./ImageCard";
 import { ReportCard } from "./ReportCard";
 import { FileUploadPanel, type FileUploadPanelProps } from "./FileUploadPanel";
 import { MarkdownText, MessageItem, UserBubble } from "./MessageItem";
@@ -526,11 +527,21 @@ export function MessageList({
       .filter((segment): segment is ReportPlaceholderSegment => segment.type === "report")
       .map((segment) => segment.reportId),
   );
+  const referencedImages = new Set(
+    streamSegments
+      .filter((segment) => segment.type === "image")
+      .map((segment) => segment.artifactId),
+  );
   const streamReportArtifacts = reportArtifactIdsFromTools(stream.tools);
   const standaloneCharts = stream.charts.filter(
     (chart) =>
       !referencedCharts.has(chart.chartArtifactId) &&
       !streamReportArtifacts.has(chart.chartArtifactId),
+  );
+  const standaloneImages = stream.images.filter(
+    (image) =>
+      !referencedImages.has(image.imageArtifactId) &&
+      !streamReportArtifacts.has(image.imageArtifactId),
   );
   const standaloneExcels = stream.excels.filter(
     (excel) => !referencedExcels.has(excel.excelArtifactId),
@@ -585,15 +596,24 @@ export function MessageList({
   const standaloneResults = stream.results.filter(
     (item) => !inlineResults.has(item.artifactId),
   );
-  const { pairs: queryPairs, unmatched: unmatchedResults } = pairQueries(
+  const codeAnalysisResultIds = new Set(
+    stream.codeAnalyses
+      .map((item) => item.resultArtifactId)
+      .filter((id): id is string => Boolean(id)),
+  );
+  const { pairs: queryPairs, unmatched: rawUnmatchedResults } = pairQueries(
     stream.sqls,
     standaloneResults,
+  );
+  const unmatchedResults = rawUnmatchedResults.filter(
+    (item) => !codeAnalysisResultIds.has(item.artifactId),
   );
   const hasTrace =
     stream.thinkingSegments.some((segment) => segment.trim()) ||
     stream.memories.length > 0 ||
     stream.tools.length > 0 ||
-    stream.sqls.length > 0;
+    stream.sqls.length > 0 ||
+    stream.codeAnalyses.length > 0;
   // Charts only settle into their final place once the run finishes. Rendering
   // them mid-stream makes them jump from the fallback slot into an inline
   // placeholder as soon as the model writes it.
@@ -729,6 +749,8 @@ export function MessageList({
     stream.results.length,
     stream.charts.length,
     stream.excels.length,
+    stream.images.length,
+    stream.codeAnalyses.length,
     stream.reports.length,
   ]);
 
@@ -814,6 +836,12 @@ export function MessageList({
                 thinkingSegments={stream.thinkingSegments}
                 tools={stream.tools}
                 queries={queryPairs}
+                codeAnalyses={stream.codeAnalyses}
+                results={conversationResults}
+                images={stream.images.map((item) => ({
+                  artifactId: item.imageArtifactId,
+                  title: item.title,
+                }))}
                 durationMs={stream.durationMs}
                 usage={stream.usage}
                 memories={stream.memories}
@@ -826,7 +854,7 @@ export function MessageList({
                   const content = chartsReady
                     ? segment.content
                     : segment.content.replace(
-                        /\[\[(?:(?:chart|artifact|excel|report):[^\]\s]*|result:[^\]\r\n]*)$/,
+                        /\[\[(?:(?:chart|artifact|excel|report):[^\]\s]*|(?:result|image):[^\]\r\n]*)$/,
                         "",
                       );
                   return content.trim() ? (
@@ -901,6 +929,19 @@ export function MessageList({
                     />
                   );
                 }
+                if (segment.type === "image") {
+                  if (!chartsReady) return null;
+                  const image = stream.images.find(
+                    (item) => item.imageArtifactId === segment.artifactId,
+                  );
+                  return image ? (
+                    <ImageCard
+                      key={`image-${index}`}
+                      artifactId={image.imageArtifactId}
+                      title={segment.label ?? image.title}
+                    />
+                  ) : null;
+                }
                 if (!chartsReady) return null;
                 const chart = stream.charts.find(
                   (item) => item.chartArtifactId === segment.artifactId,
@@ -924,6 +965,17 @@ export function MessageList({
                       option={chartOptionFromSpec(chart.spec)}
                       points={chart.points}
                       onDrillDown={onDrillDownChart}
+                    />
+                  ))}
+                </div>
+              ) : null}
+              {chartsReady && standaloneImages.length > 0 ? (
+                <div className="flex flex-col gap-2">
+                  {standaloneImages.map((image) => (
+                    <ImageCard
+                      key={image.imageArtifactId}
+                      artifactId={image.imageArtifactId}
+                      title={image.title}
                     />
                   ))}
                 </div>

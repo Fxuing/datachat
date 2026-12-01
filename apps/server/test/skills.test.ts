@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parseFrontmatter } from "@earendil-works/pi-coding-agent";
 import { createDb, type DbHandle } from "../src/db/client.js";
 import { migrateDb } from "../src/db/migrate.js";
-import { mcpServers, skills } from "../src/db/schema.js";
+import { mcpServers, skillFiles, skills } from "../src/db/schema.js";
 import { deriveSecretKey, encryptSecret } from "../src/agent/datasource/crypto.js";
 import { loadMcpFor } from "../src/agent/mcp.js";
 import {
@@ -15,6 +15,8 @@ import {
   materializeSkills,
   seedSkills,
 } from "../src/agent/skills.js";
+import { sha256Hex } from "../src/agent/skill-archive.js";
+import { createSandboxReadOperations } from "../src/agent/tools/sandbox-read.js";
 import { createConversationResources } from "../src/agent/resources.js";
 import { testConfig } from "./helpers/config.js";
 
@@ -58,6 +60,23 @@ function insertSkill(overrides: {
     })
     .run();
   return id;
+}
+
+function insertSkillFile(skillId: string, relPath: string, data: Buffer | string) {
+  const buf = typeof data === "string" ? Buffer.from(data, "utf8") : data;
+  handle.db
+    .insert(skillFiles)
+    .values({
+      id: randomUUID(),
+      skillId,
+      relPath,
+      content: buf,
+      sizeBytes: buf.length,
+      isText: 1,
+      sha256: sha256Hex(buf),
+      updatedAt: Date.now(),
+    })
+    .run();
 }
 
 function insertMcp(overrides: {
@@ -141,6 +160,57 @@ describe("materializeSkills", () => {
       true,
     );
   });
+
+  it("materializes nested references, scripts, binaries, and respects datasource overrides cleanly", async () => {
+    const globalId = insertSkill({
+      name: "finance-kpi",
+      content: "# 财务指标\n\n见附带文档。",
+    });
+    insertSkillFile(globalId, "references/global-only.md", "global ref");
+    insertSkillFile(globalId, "scripts/global.py", "print('global')");
+
+    const dsId = insertSkill({
+      name: "finance-kpi",
+      scope: "datasource",
+      datasourceId: "d1",
+      content: "# 数据源财务指标\n\n覆盖全局。",
+    });
+    insertSkillFile(dsId, "references/metrics.md", "# 指标口径");
+    insertSkillFile(dsId, "scripts/calc.py", "print('ds')");
+    insertSkillFile(dsId, "assets/icon.bin", Buffer.from([0x00, 0x01, 0x02]));
+
+    const dataDir = path.join(root, "data");
+    const skillsDir = await materializeSkills(handle.db, {
+      conversationId: "c-multi",
+      datasourceId: "d1",
+      dataDir,
+    });
+
+    const skillRoot = path.join(skillsDir, "finance-kpi");
+    const skillMd = fs.readFileSync(path.join(skillRoot, "SKILL.md"), "utf8");
+    expect(skillMd).toContain("## 附带文件（按需使用 read 工具读取）");
+    expect(skillMd).toContain("finance-kpi/references/metrics.md");
+    expect(skillMd).toContain("finance-kpi/scripts/calc.py");
+    expect(skillMd).toContain("不可执行");
+
+    expect(fs.existsSync(path.join(skillRoot, "references/global-only.md"))).toBe(false);
+    expect(fs.existsSync(path.join(skillRoot, "scripts/global.py"))).toBe(false);
+    expect(fs.readFileSync(path.join(skillRoot, "references/metrics.md"), "utf8")).toBe(
+      "# 指标口径",
+    );
+    expect(fs.readFileSync(path.join(skillRoot, "scripts/calc.py"), "utf8")).toBe("print('ds')");
+    expect(fs.readFileSync(path.join(skillRoot, "assets/icon.bin"))).toEqual(
+      Buffer.from([0x00, 0x01, 0x02]),
+    );
+
+    // Sandbox read allows nested materialized files and rejects escapes.
+    const ops = createSandboxReadOperations(skillsDir);
+    const readBuf = await ops.readFile(path.join(skillRoot, "references/metrics.md"));
+    expect(readBuf.toString("utf8")).toBe("# 指标口径");
+    await expect(ops.readFile(path.join(skillsDir, "..", "outside.txt"))).rejects.toThrow(
+      /EACCES/,
+    );
+  });
 });
 
 describe("composeSkillInstruction", () => {
@@ -186,6 +256,46 @@ datasource body`,
     );
     expect(findApplicableSkill(handle.db, "ds-2", "churn")?.content).toContain("global body");
   });
+
+  it("includes progressive auxiliary file index and script read-only note when files exist", () => {
+    const prompt = composeSkillInstruction(
+      {
+        name: "kpi-pack",
+        description: "KPI 指南",
+        scope: "global",
+        content: "# KPI 指南\n\n先阅读主说明。",
+        filePaths: ["references/formulas.md", "scripts/validate.py"],
+      },
+      "计算上月留存率",
+    );
+
+    expect(prompt).toContain("kpi-pack/references/formulas.md");
+    expect(prompt).toContain("kpi-pack/scripts/validate.py");
+    expect(prompt).toContain("不可执行");
+    expect(prompt).toContain("用户问题：\n计算上月留存率");
+  });
+
+  it("annotates approved scripts as executable only when allowScriptExecution is true", () => {
+    const skill = {
+      name: "kpi-pack",
+      description: "KPI 指南",
+      scope: "global" as const,
+      content: "# KPI 指南",
+      filePaths: ["scripts/calc.py", "scripts/draft.py"],
+      approvedScripts: ["scripts/calc.py"],
+    };
+
+    const disabledPrompt = composeSkillInstruction(skill, "算一下", {
+      allowScriptExecution: false,
+    });
+    expect(disabledPrompt).not.toContain("run_skill_script");
+
+    const enabledPrompt = composeSkillInstruction(skill, "算一下", {
+      allowScriptExecution: true,
+    });
+    expect(enabledPrompt).toContain("kpi-pack/scripts/calc.py`（已审核 Python 脚本，可通过 `run_skill_script`");
+    expect(enabledPrompt).toContain("kpi-pack/scripts/draft.py`（脚本文件，当前仅支持只读查阅，不可执行）");
+  });
 });
 
 describe("seedSkills", () => {
@@ -214,6 +324,35 @@ describe("seedSkills", () => {
     seedSkills(handle.db, agentDir);
     const second = handle.db.select().from(skills).all();
     expect(second.map((row) => row.id).sort()).toEqual(first.map((row) => row.id).sort());
+  });
+
+  it("imports multi-file built-in skills into skill_files idempotently", () => {
+    const agentDir = path.join(root, "agent-multi");
+    fs.mkdirSync(path.join(agentDir, "skills", "multi", "references"), { recursive: true });
+    fs.mkdirSync(path.join(agentDir, "skills", "multi", "scripts"), { recursive: true });
+    fs.writeFileSync(
+      path.join(agentDir, "skills", "multi", "SKILL.md"),
+      "---\nname: multi-skill\ndescription: Multi description\n---\n\nMain body\n",
+    );
+    fs.writeFileSync(
+      path.join(agentDir, "skills", "multi", "references", "guide.md"),
+      "Guide content",
+    );
+    fs.writeFileSync(
+      path.join(agentDir, "skills", "multi", "scripts", "helper.py"),
+      "print(1)\n",
+    );
+    fs.writeFileSync(path.join(agentDir, "skills", "multi", ".DS_Store"), "junk");
+
+    expect(seedSkills(handle.db, agentDir)).toEqual({ imported: 1, skipped: 0 });
+    const rows = handle.db.select().from(skillFiles).all();
+    expect(rows.map((r) => r.relPath).sort()).toEqual([
+      "references/guide.md",
+      "scripts/helper.py",
+    ]);
+
+    expect(seedSkills(handle.db, agentDir)).toEqual({ imported: 0, skipped: 1 });
+    expect(handle.db.select().from(skillFiles).all()).toHaveLength(2);
   });
 });
 

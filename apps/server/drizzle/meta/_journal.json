@@ -197,6 +197,27 @@
       "when": 1795550000000,
       "tag": "0027_user_token_version",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "6",
+      "when": 1795600000000,
+      "tag": "0028_skill_files",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "6",
+      "when": 1795650000000,
+      "tag": "0029_skill_script_approval",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "6",
+      "when": 1796050000000,
+      "tag": "0030_code_analysis",
+      "breakpoints": true
     }
   ]
 }

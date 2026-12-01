@@ -560,4 +560,164 @@ describe("bridgeSessionEvents", () => {
       ]);
     });
   });
+
+  it("maps run_skill_script with an output artifact into tool_end, result, and code_analysis events", () => {
+    const { session } = setup();
+    const columns = [
+      { name: "month", type: "string" },
+      { name: "forecast", type: "number" },
+    ];
+    const result = {
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify({
+            ok: true,
+            artifactId: "script-art-1",
+            columns,
+            rowCount: 2,
+            truncated: false,
+            previewRows: [
+              ["2026-12", 120],
+              ["2027-01", 130],
+            ],
+          }),
+        },
+      ],
+      details: {
+        skill: "forecast-pack",
+        script: "scripts/forecast.py",
+        inputArtifactIds: ["in-1"],
+        status: "ok",
+        auditId: "audit-s-1",
+        artifactId: "script-art-1",
+        columns,
+        rowCount: 2,
+        truncated: false,
+      },
+    };
+
+    send(session, {
+      type: "tool_execution_start",
+      toolCallId: "call-script-1",
+      toolName: "run_skill_script",
+      args: { skill: "forecast-pack", script: "scripts/forecast.py" },
+    });
+    send(session, {
+      type: "tool_execution_end",
+      toolCallId: "call-script-1",
+      toolName: "run_skill_script",
+      result,
+      isError: false,
+    });
+
+    const rows = stored();
+    expect(rows.map((r) => r.event.type)).toEqual(["tool_start", "tool_end", "result", "code_analysis"]);
+    expect(rows[2]?.event.payload).toEqual({
+      artifactId: "script-art-1",
+      columns,
+      rows: [
+        ["2026-12", 120],
+        ["2027-01", 130],
+      ],
+      rowCount: 2,
+      truncated: false,
+    });
+    expect(rows[3]?.event.payload).toMatchObject({
+      toolCallId: "call-script-1",
+      mode: "skill_script",
+      skill: "forecast-pack",
+      script: "scripts/forecast.py",
+      inputArtifactIds: ["in-1"],
+      status: "ok",
+      resultArtifactId: "script-art-1",
+      auditId: "audit-s-1",
+    });
+  });
+
+  it("maps python_analyze with result and image artifacts into tool_end, result, image, and code_analysis events", () => {
+    const { session } = setup();
+    const columns = [{ name: "r2", type: "number" }];
+    const result = {
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify({
+            ok: true,
+            artifactId: "py-res-1",
+            previewRows: [[0.92]],
+          }),
+        },
+      ],
+      details: {
+        title: "回归拟合",
+        codeText: "print(0.92)",
+        inputArtifactIds: ["in-1"],
+        status: "ok",
+        auditId: "audit-py-1",
+        artifactId: "py-res-1",
+        columns,
+        rowCount: 1,
+        truncated: false,
+        stdout: "done",
+        summary: { r2: 0.92 },
+        images: [
+          {
+            artifactId: "img-1",
+            title: "拟合散点图",
+            mimeType: "image/png",
+            sizeBytes: 1234,
+            width: 800,
+            height: 500,
+          },
+        ],
+      },
+    };
+
+    send(session, {
+      type: "tool_execution_start",
+      toolCallId: "call-py-1",
+      toolName: "python_analyze",
+      args: { title: "回归拟合", code: "print(0.92)" },
+    });
+    send(session, {
+      type: "tool_execution_end",
+      toolCallId: "call-py-1",
+      toolName: "python_analyze",
+      result,
+      isError: false,
+      durationMs: 42,
+    });
+
+    const rows = stored();
+    expect(rows.map((r) => r.event.type)).toEqual([
+      "tool_start",
+      "tool_end",
+      "result",
+      "image",
+      "code_analysis",
+    ]);
+    expect(rows[3]?.event.payload).toEqual({
+      imageArtifactId: "img-1",
+      title: "拟合散点图",
+      mimeType: "image/png",
+      sizeBytes: 1234,
+      width: 800,
+      height: 500,
+    });
+    expect(rows[4]?.event.payload).toMatchObject({
+      toolCallId: "call-py-1",
+      mode: "python",
+      title: "回归拟合",
+      code: "print(0.92)",
+      inputArtifactIds: ["in-1"],
+      status: "ok",
+      durationMs: 42,
+      stdout: "done",
+      summary: { r2: 0.92 },
+      resultArtifactId: "py-res-1",
+      imageArtifactIds: ["img-1"],
+      auditId: "audit-py-1",
+    });
+  });
 });

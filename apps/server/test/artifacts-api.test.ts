@@ -642,4 +642,37 @@ describe("multi-sheet excel workbook download", () => {
     const denied = await get(`/api/artifacts/${excel.id}/download?format=xlsx`);
     expect(denied.statusCode).toBe(404);
   });
+
+  it("serves image artifacts with nosniff for owner/admin and rejects cross-user or missing files", async () => {
+    const pngBytes = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mP8z8AAAAMBAQAY3Y2wAAAAAElFTkSuQmCC",
+      "base64",
+    );
+    const meta = await store.createImage({
+      conversationId,
+      userId,
+      runId: null,
+      pngBuffer: pngBytes,
+      spec: { title: "测试分布图", mimeType: "image/png", sizeBytes: pngBytes.length },
+    });
+
+    const okRes = await get(`/api/artifacts/${meta.id}/image`);
+    expect(okRes.statusCode).toBe(200);
+    expect(okRes.headers["content-type"]).toBe("image/png");
+    expect(okRes.headers["x-content-type-options"]).toBe("nosniff");
+    expect(okRes.rawPayload.equals(pngBytes)).toBe(true);
+
+    expect((await get(`/api/artifacts/${meta.id}/image`, adminCookie)).statusCode).toBe(200);
+    expect((await get(`/api/artifacts/${meta.id}/image`, otherCookie)).statusCode).toBe(404);
+
+    // Non-image artifact rejected
+    const resId = await seedResult([[1, "a"]]);
+    expect((await get(`/api/artifacts/${resId}/image`)).statusCode).toBe(404);
+
+    // Missing file returns 410 ARTIFACT_GONE
+    fs.rmSync(path.join(root, "artifacts", `${meta.id}.png`));
+    const goneRes = await get(`/api/artifacts/${meta.id}/image`);
+    expect(goneRes.statusCode).toBe(410);
+    expect(goneRes.json().error.code).toBe("ARTIFACT_GONE");
+  });
 });

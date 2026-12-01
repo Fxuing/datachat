@@ -1,11 +1,11 @@
 import { createReadStream, createWriteStream } from "node:fs";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { createGunzip, createGzip } from "node:zlib";
 import { randomUUID } from "node:crypto";
 import { and, desc, eq } from "drizzle-orm";
-import type { ExcelWorkbookSpec } from "@datachat/shared";
+import type { ExcelWorkbookSpec, ImageArtifactSpec } from "@datachat/shared";
 import type { Db } from "../db/client.js";
 import { artifacts } from "../db/schema.js";
 
@@ -21,7 +21,7 @@ export interface ArtifactMeta {
   truncated: boolean;
 }
 
-export type ArtifactKind = "result" | "chart" | "excel";
+export type ArtifactKind = "result" | "chart" | "excel" | "image";
 
 export interface ArtifactRecord extends ArtifactMeta {
   conversationId: string | null;
@@ -388,6 +388,50 @@ export class ArtifactStore {
       })
       .run();
     return { id, rowCount: input.rowCount, truncated: false };
+  }
+
+  /** Persist a static PNG chart artifact to disk while keeping SQLite metadata lightweight. */
+  async createImage(input: {
+    conversationId: string;
+    userId: string;
+    runId: string | null;
+    pngBuffer: Buffer;
+    spec: ImageArtifactSpec;
+  }): Promise<ArtifactMeta> {
+    const id = randomUUID();
+    const storagePath = `${id}.png`;
+    const filePath = this.resolvePath(storagePath);
+    await mkdir(path.dirname(filePath), { recursive: true });
+    await writeFile(filePath, input.pngBuffer);
+    try {
+      this.db
+        .insert(artifacts)
+        .values({
+          id,
+          conversationId: input.conversationId,
+          userId: input.userId,
+          runId: input.runId,
+          kind: "image",
+          storagePath,
+          columnsJson: "[]",
+          rowCount: 0,
+          truncated: 0,
+          specJson: JSON.stringify(input.spec),
+          createdAt: Date.now(),
+        })
+        .run();
+    } catch (error) {
+      await rm(filePath, { force: true }).catch(() => undefined);
+      throw error;
+    }
+    return { id, rowCount: 0, truncated: false };
+  }
+
+  async readImage(id: string): Promise<{ meta: ArtifactRecord; buffer: Buffer } | null> {
+    const meta = this.get(id);
+    if (!meta || meta.kind !== "image" || !meta.storagePath) return null;
+    const buffer = await readFile(this.resolvePath(meta.storagePath));
+    return { meta, buffer };
   }
 
   get(id: string): ArtifactRecord | null {

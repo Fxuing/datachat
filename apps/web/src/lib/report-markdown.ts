@@ -1,7 +1,9 @@
+export type ImageSegment = { type: "image"; artifactId: string; label?: string };
 export type ReportSegment =
   | { type: "markdown"; content: string }
   | { type: "artifact"; artifactId: string }
-  | { type: "chart"; artifactId: string };
+  | { type: "chart"; artifactId: string }
+  | ImageSegment;
 
 export type ResultSegment = { type: "result"; artifactId: string; label?: string };
 export type ExcelSegment = { type: "excel"; artifactId: string };
@@ -18,7 +20,7 @@ export type GroupedChatSegment =
   | { type: "result_group"; items: ResultSegment[] };
 
 const INLINE_PLACEHOLDER =
-  /\[\[(artifact|chart|result|excel|report):([^\]\s|]+)(?:\|([^\]\r\n]*))?\]\]/g;
+  /\[\[(artifact|chart|result|excel|report|image):([^\]\s|]+)(?:\|([^\]\r\n]*))?\]\]/g;
 
 function parseSegments(markdown: string, includeChatOnly: boolean): ChatSegment[] {
   const segments: ChatSegment[] = [];
@@ -33,7 +35,7 @@ function parseSegments(markdown: string, includeChatOnly: boolean): ChatSegment[
     const rawLabel = match[3];
     if (
       !artifactId ||
-      (kind !== "result" && rawLabel !== undefined) ||
+      (kind !== "result" && kind !== "image" && rawLabel !== undefined) ||
       ((kind === "result" || kind === "excel" || kind === "report") && !includeChatOnly)
     ) {
       segments.push({ type: "markdown", content: match[0] });
@@ -43,12 +45,12 @@ function parseSegments(markdown: string, includeChatOnly: boolean): ChatSegment[
       segments.push({ type: "excel", artifactId });
     } else if (kind === "report") {
       segments.push({ type: "report", reportId: artifactId });
-    } else if (kind === "result") {
+    } else if (kind === "result" || kind === "image") {
       const label = rawLabel?.trim();
       segments.push(
         label
-          ? { type: "result", artifactId, label }
-          : { type: "result", artifactId },
+          ? { type: kind, artifactId, label }
+          : { type: kind, artifactId },
       );
     } else {
       segments.push({ type: "artifact", artifactId });

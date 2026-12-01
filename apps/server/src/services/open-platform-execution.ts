@@ -47,12 +47,12 @@ export const OPEN_SYNC_TIMEOUT_MS = 120_000;
 export const OPEN_ASYNC_WATCH_TIMEOUT_MS = 10 * 60_000;
 
 const INTERNAL_PLACEHOLDER_RE =
-  /\[\[(?:artifact|chart|excel|report):[0-9a-fA-F-]+\]\]|\[\[result:[0-9a-fA-F-]+(?:\|[^\]\r\n]*)?\]\]/g;
+  /\[\[(?:artifact|chart|excel|report):[0-9a-fA-F-]+\]\]|\[\[(?:result|image):[0-9a-fA-F-]+(?:\|[^\]\r\n]*)?\]\]/g;
 
 /**
- * Strips DataChat's internal UI placeholders (`[[artifact:]]`, `[[chart:]]`, `[[result:]]`,
- * `[[excel:]]`, `[[report:]]`) so external systems receive clean prose/Markdown alongside
- * structured `datasets` and `charts`.
+ * Strips DataChat's internal UI placeholders (`[[artifact:]]`, `[[chart:]]`, `[[image:]]`,
+ * `[[result:]]`, `[[excel:]]`, `[[report:]]`) so external systems receive clean prose/Markdown
+ * alongside structured `datasets` and `charts`.
  */
 export function stripInternalPlaceholders(markdown: string): string {
   return markdown
@@ -536,6 +536,8 @@ export class OpenExecutionService {
         // Disable cross-conversation personal memory leakage on Open Platform sessions.
         memory: false,
         export: false,
+        skillScripts: false,
+        codeAnalysis: false,
       },
       ...(input.principal.app.systemPromptExtra
         ? { extraInstructions: input.principal.app.systemPromptExtra }
@@ -706,6 +708,8 @@ export class OpenExecutionService {
         reports: true,
         memory: false,
         export: false,
+        skillScripts: false,
+        codeAnalysis: false,
       },
       ...(input.principal.app.systemPromptExtra
         ? { extraInstructions: input.principal.app.systemPromptExtra }

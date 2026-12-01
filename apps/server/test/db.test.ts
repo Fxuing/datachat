@@ -62,6 +62,7 @@ const APP_TABLES = [
   "semantic_relations",
   "settings",
   "shares",
+  "skill_files",
   "skills",
   "sql_examples",
   "user_departments",
@@ -126,6 +127,7 @@ const INTEGRITY_INDEXES: Record<string, string[]> = {
     "semantic_relations_ds_edge_unique",
     "semantic_relations_ds_enabled_idx",
   ],
+  skill_files: ["skill_files_skill_path_unique", "skill_files_skill_idx"],
   sql_examples: ["sql_examples_datasource_idx", "sql_examples_source_run_idx"],
   user_departments: ["user_departments_department_idx"],
   user_roles: ["user_roles_role_idx"],
@@ -304,6 +306,7 @@ describe("database lifecycle", () => {
     insertAudit.run("audit-1", "login_failed");
     insertAudit.run("audit-2", "skill_change");
     insertAudit.run("audit-4", "mcp_change");
+    insertAudit.run("audit-5", "skill_script_run");
     expect(() => insertAudit.run("audit-3", "not-an-action")).toThrow(/CHECK constraint failed/);
   });
 
@@ -332,8 +335,8 @@ describe("database lifecycle", () => {
     expect(migrateDb(handle.db, { migrationsFolder: v0Dir })).toBe(1);
     insertRawUser(handle.sqlite, { id: "legacy-admin", username: "legacy", role: "admin" });
 
-    expect(migrateDb(handle.db)).toBe(28);
-    expect(migrateDb(handle.db)).toBe(28);
+    expect(migrateDb(handle.db)).toBe(31);
+    expect(migrateDb(handle.db)).toBe(31);
 
     expect(findUserByUsername(handle.db, "legacy")?.id).toBe("legacy-admin");
     expect(indexNames(handle.sqlite)).toContain("users_username_nocase_unique");
@@ -341,6 +344,9 @@ describe("database lifecycle", () => {
     expect(columnNames(handle.sqlite, "datasources")).toContain("options_json");
     expect(columnNames(handle.sqlite, "datasources")).toContain("allow_write_account");
     expect(columnNames(handle.sqlite, "runs")).toContain("suggestions_json");
+    expect(columnNames(handle.sqlite, "skill_files")).toEqual(
+      expect.arrayContaining(["approved_sha256", "approved_by", "approved_at"]),
+    );
     expect(() =>
       insertRawUser(handle.sqlite, { id: "bad", username: "bad", role: "superadmin" }),
     ).toThrow(/CHECK constraint failed/);
@@ -601,5 +607,26 @@ describe("data integrity constraints", () => {
       .all(1_000, 2_000) as Array<{ detail: string }>;
     const runsDetails = runsPlan.map((row) => row.detail).join(" | ");
     expect(runsDetails).toContain("runs_created_idx");
+  });
+
+  it("cascades skill deletion to skill_files", () => {
+    const { sqlite } = openDb();
+    sqlite
+      .prepare(
+        "insert into skills (id, scope, datasource_id, name, description, content, enabled, updated_by, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+      .run("sk1", "global", null, "test-skill", "desc", "# body", 1, "u1", 1, 1);
+    sqlite
+      .prepare(
+        "insert into skill_files (id, skill_id, rel_path, content, size_bytes, is_text, sha256, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+      .run("sf1", "sk1", "references/guide.md", Buffer.from("hello"), 5, 1, "abc", 1);
+
+    sqlite.prepare("delete from skills where id = ?").run("sk1");
+
+    const remaining = sqlite
+      .prepare("select count(*) as count from skill_files where skill_id = ?")
+      .get("sk1") as { count: number };
+    expect(remaining.count).toBe(0);
   });
 });

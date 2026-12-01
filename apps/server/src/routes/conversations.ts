@@ -376,7 +376,14 @@ export async function conversationRoutes(
       if (body.data.skill && !skill) {
         return reply.code(400).send(error("UNKNOWN_SKILL", "技能不存在或未启用"));
       }
-      const promptContent = skill ? composeSkillInstruction(skill, content) : content;
+      const allowScriptExecution = Boolean(
+        request.access!.permissions.has("skill.script.run") &&
+          opts.config.skillScriptsEnabled &&
+          opts.config.skillSandboxUrl,
+      );
+      const promptContent = skill
+        ? composeSkillInstruction(skill, content, { allowScriptExecution })
+        : content;
       const runtime = await opts.runtime.getOrCreate(conversation, user.sub);
       if (runtime.queueLength >= 5) {
         return reply.code(429).send(error("RATE_LIMITED", "当前会话排队消息过多，请稍后再试"));
@@ -462,7 +469,14 @@ export async function conversationRoutes(
       if (skillName && !skill) {
         return reply.code(400).send(error("UNKNOWN_SKILL", "技能不存在或未启用"));
       }
-      const promptContent = skill ? composeSkillInstruction(skill, content) : content;
+      const allowScriptExecution = Boolean(
+        request.access!.permissions.has("skill.script.run") &&
+          opts.config.skillScriptsEnabled &&
+          opts.config.skillSandboxUrl,
+      );
+      const promptContent = skill
+        ? composeSkillInstruction(skill, content, { allowScriptExecution })
+        : content;
 
       const runtime = await opts.runtime.getOrCreate(conversation, user.sub);
       if (runtime.queueLength >= 5) {

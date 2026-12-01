@@ -11,6 +11,7 @@ import {
   chartOptionFromSpec,
   chartTitleFromSpec,
 } from "../components/chat/ChartCard";
+import { ImageCard, imageTitleFromSpec } from "../components/chat/ImageCard";
 import { ConversationMinimap, type MinimapTurn } from "../components/chat/ConversationMinimap";
 import { ReportToc, useReportTocActive } from "../components/report/ReportToc";
 import { PageSpinner } from "../components/ui/spinner";
@@ -20,6 +21,7 @@ import {
   ApiError,
   getPublicShare,
   getPublicShareReport,
+  publicShareImageUrl,
   type PublicReportArtifact,
   type PublicShare,
   type PublicShareMessage,
@@ -247,13 +249,37 @@ function PublicMessage({
         <PublicTable columns={message.columns} rows={message.rows} />
       ) : null}
       {message.chart !== undefined ? <PublicChart spec={message.chart} /> : null}
+      {message.image && shareToken ? (
+        <ImageCard
+          artifactId={message.image.artifactId}
+          title={message.image.title}
+          src={publicShareImageUrl(shareToken, message.image.artifactId)}
+        />
+      ) : null}
     </div>
   );
 }
 
-function PublicArtifact({ artifact }: { artifact: PublicReportArtifact }) {
+function PublicArtifact({
+  artifact,
+  shareToken,
+  titleOverride,
+}: {
+  artifact: PublicReportArtifact;
+  shareToken?: string;
+  titleOverride?: string;
+}) {
   if (artifact.kind === "chart") {
     return <PublicChart spec={artifact.spec} />;
+  }
+  if (artifact.kind === "image" && shareToken) {
+    return (
+      <ImageCard
+        artifactId={artifact.id}
+        title={titleOverride ?? imageTitleFromSpec(artifact.spec)}
+        src={publicShareImageUrl(shareToken, artifact.id)}
+      />
+    );
   }
   return <PublicTable columns={artifact.columns ?? []} rows={artifact.rows ?? []} />;
 }
@@ -327,9 +353,11 @@ function ConversationView({
 
 function ReportView({
   share,
+  shareToken,
   backTo,
 }: {
   share: Extract<PublicShare, { type: "report" }>;
+  shareToken?: string;
   backTo?: string;
 }) {
   const artifacts = new Map(share.artifacts.map((artifact) => [artifact.id, artifact]));
@@ -358,7 +386,12 @@ function ReportView({
           }
           const artifact = artifacts.get(segment.artifactId);
           return artifact ? (
-            <PublicArtifact key={`${segment.artifactId}-${index}`} artifact={artifact} />
+            <PublicArtifact
+              key={`${segment.artifactId}-${index}`}
+              artifact={artifact}
+              shareToken={shareToken}
+              titleOverride={segment.type === "image" ? segment.label : undefined}
+            />
           ) : (
             <p key={`${segment.artifactId}-${index}`} className="text-xs text-muted">
               该内容已不可用。
@@ -490,7 +523,7 @@ export default function PublicSharePage() {
   } else if (share.type === "dashboard") {
     content = <DashboardView share={share} />;
   } else if (share.type === "report") {
-    content = <ReportView share={share} backTo={backTo} />;
+    content = <ReportView share={share} shareToken={token} backTo={backTo} />;
   }
 
   const maxWidth = isDashboard ? "max-w-5xl" : "max-w-3xl";

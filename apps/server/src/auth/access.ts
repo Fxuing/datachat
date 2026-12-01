@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import {
   ALL_PERMISSIONS,
-  FUNCTIONAL_PERMISSIONS,
+  DEFAULT_MEMBER_PERMISSIONS,
   isPermission,
   type Permission,
 } from "@datachat/shared";
@@ -41,7 +41,7 @@ export function resolveUserAccess(db: Db, user: Pick<UserRow, "id" | "role">): U
   // migration assigns role_member, but tests/imported data may still hit this
   // path; treat "no roles at all" as the member preset.
   if (listRoleIdsForUser(db, user.id).length === 0) {
-    for (const permission of FUNCTIONAL_PERMISSIONS) permissions.add(permission);
+    for (const permission of DEFAULT_MEMBER_PERMISSIONS) permissions.add(permission);
   }
   const memberships = listUserDepartments(db, user.id);
   const ids = new Set<string>();

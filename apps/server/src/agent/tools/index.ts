@@ -6,7 +6,9 @@ import { createDbSchemaTool } from "./db-schema.js";
 import { createExcelTool } from "./create-excel.js";
 import { createListArtifactsTool } from "./list-artifacts.js";
 import { createMakeChartTool } from "./make-chart.js";
+import { createPythonAnalyzeTool } from "./python-analyze.js";
 import { createReportTool } from "./create-report.js";
+import { createRunSkillScriptTool } from "./run-skill-script.js";
 import { createSandboxReadTool } from "./sandbox-read.js";
 
 /**
@@ -18,6 +20,10 @@ export interface AgentToolOptions {
   canCreateReports?: boolean;
   /** Fail closed: only an explicit `export.data` grant enables Excel workbook creation. */
   canExportData?: boolean;
+  /** Fail closed: only `skill.script.run` + enabled sandbox exposes `run_skill_script`. */
+  canRunSkillScripts?: boolean;
+  /** Fail closed: only `analysis.code.run` + enabled sandbox exposes `python_analyze`. */
+  canRunCodeAnalysis?: boolean;
 }
 
 export function buildAgentTools(
@@ -37,6 +43,20 @@ export function buildAgentTools(
   }
   if (options.canExportData === true) {
     tools.push(createExcelTool(ctx) as ToolDefinition);
+  }
+  if (
+    options.canRunSkillScripts === true &&
+    ctx.config?.skillScriptsEnabled === true &&
+    Boolean(ctx.sandboxRunner)
+  ) {
+    tools.push(createRunSkillScriptTool(ctx) as ToolDefinition);
+  }
+  if (
+    options.canRunCodeAnalysis === true &&
+    ctx.config?.codeAnalysisEnabled === true &&
+    Boolean(ctx.sandboxRunner)
+  ) {
+    tools.push(createPythonAnalyzeTool(ctx) as ToolDefinition);
   }
   return tools;
 }

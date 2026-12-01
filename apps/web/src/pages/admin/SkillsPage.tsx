@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { Plus, RotateCcw } from "lucide-react";
+import { Plus, RotateCcw, Upload } from "lucide-react";
 import { AdminShell } from "../../components/admin/AdminShell";
 import { ConfirmDialog } from "../../components/admin/ConfirmDialog";
 import { SkillEditor } from "../../components/admin/SkillEditor";
+import { SkillImportSheet } from "../../components/admin/SkillImportSheet";
 import { Button } from "../../components/ui/button";
 import { PageSpinner } from "../../components/ui/spinner";
 import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle } from "../../components/ui/sheet";
@@ -19,6 +20,7 @@ import {
   listSkills,
   seedSkills,
   updateSkill,
+  type SkillImportResult,
   type SkillInput,
   type SkillScope,
 } from "../../lib/api";
@@ -55,6 +57,7 @@ export default function SkillsPage() {
   const [scopeFilter, setScopeFilter] = useState<ScopeFilter>("all");
   const [enabledFilter, setEnabledFilter] = useState<EnabledFilter>("all");
   const [draft, setDraft] = useState<"new" | string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
   const [seedOpen, setSeedOpen] = useState(false);
   const [seedResult, setSeedResult] = useState<string | null>(null);
 
@@ -156,6 +159,15 @@ export default function SkillsPage() {
                 variant="outline"
                 size="sm"
                 className="gap-1.5"
+                onClick={() => setImportOpen(true)}
+              >
+                <Upload className="h-3.5 w-3.5" />
+                导入技能包
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5"
                 disabled={seedMutation.isPending}
                 onClick={() => {
                   seedMutation.reset();
@@ -250,7 +262,25 @@ export default function SkillsPage() {
                   {filtered.map((skill) => (
                     <tr key={skill.id} className="border-t border-line">
                       <td className="max-w-[20rem] px-4 py-2.5">
-                        <p className="truncate font-medium text-ink">{skill.name}</p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="truncate font-medium text-ink">{skill.name}</p>
+                          {(skill.fileCount ?? 0) > 0 ? (
+                            <span className="rounded bg-subtle px-1.5 py-0.5 text-[10px] text-muted">
+                              {skill.fileCount} 个附带文件
+                            </span>
+                          ) : null}
+                          {(skill.scriptCount ?? 0) > 0 ? (
+                            (skill.approvedScriptCount ?? 0) > 0 ? (
+                              <span className="rounded bg-successsoft px-1.5 py-0.5 text-[10px] text-success">
+                                已审核 {skill.approvedScriptCount}/{skill.scriptCount} 个脚本
+                              </span>
+                            ) : (
+                              <span className="rounded bg-warningsoft px-1.5 py-0.5 text-[10px] text-warning">
+                                含 {skill.scriptCount} 个脚本（只读）
+                              </span>
+                            )
+                          ) : null}
+                        </div>
                         <p className="truncate text-xs text-muted">{skill.description}</p>
                       </td>
                       <td className="px-4 py-2.5">
@@ -356,6 +386,27 @@ export default function SkillsPage() {
             onClose={closeEditor}
           />
         )
+      ) : null}
+
+      {importOpen ? (
+        <SkillImportSheet
+          datasources={datasources}
+          onImported={(result: SkillImportResult) => {
+            setImportOpen(false);
+            const fileSummary =
+              (result.skill.fileCount ?? 0) > 0
+                ? `（含 ${result.skill.fileCount} 个附带文件）`
+                : "";
+            setSeedResult(
+              result.replaced
+                ? `已覆盖导入技能「${result.skill.name}」${fileSummary}。`
+                : `已导入技能「${result.skill.name}」${fileSummary}。`,
+            );
+            void queryClient.invalidateQueries({ queryKey: queryKeys.skills });
+            void queryClient.invalidateQueries({ queryKey: queryKeys.skill(result.skill.id) });
+          }}
+          onClose={() => setImportOpen(false)}
+        />
       ) : null}
 
       {seedOpen ? (

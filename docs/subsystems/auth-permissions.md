@@ -30,7 +30,7 @@
 
 ## 权限模型
 
-- 功能权限包括聊天、技能、MCP、报告、分享、导出和管理区域。见 `packages/shared/src/permissions.ts`；新增权限要同步更新 `ALL_PERMISSIONS`、角色预设、路由/工具门禁、管理界面和测试。
+- 功能权限包括聊天、技能、受控技能脚本执行（`skill.script.run`）、Python 代码分析（`analysis.code.run`）、MCP、报告、分享、导出和管理区域。见 `packages/shared/src/permissions.ts`；新增权限要同步更新 `ALL_PERMISSIONS`、角色预设、路由/工具门禁、管理界面和测试。其中 `skill.script.run` 与 `analysis.code.run` 均不在 `DEFAULT_MEMBER_PERMISSIONS` 中（内置 `role_member` 与无角色回退用户默认不授予），且开放平台会话固定禁用。
 - 数据源授权与功能权限分离：用户既需要 `chat.use`（或对应功能权限），也需要该数据源的访问权。
 - 部门不是角色：部门只决定数据边界，不授予功能权限。部门授权只授予数据源访问权；表级与行级策略在查询路径中单独解析。
 - Admin 绕过依据是 `admin` 标志，不是角色名。管理员可以管理用户、角色、部门、数据源、设置和审计；但不会自动读取其他用户的记忆内容。行级数据权限同样对管理员放行。

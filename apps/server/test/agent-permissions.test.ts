@@ -163,6 +163,38 @@ describe("agent tool permissions", () => {
     expect(withoutExport).not.toContain("create_excel");
     expect(withExport).toContain("create_excel");
   });
+
+  it("exposes run_skill_script only when permission, config, and sandboxRunner are all present", () => {
+    const fakeRunner = {
+      execute: async () => ({
+        status: "ok" as const,
+        exitCode: 0,
+        durationMs: 1,
+        stdout: "",
+        stderr: "",
+      }),
+    };
+    const disabledCtx = {
+      skillsDir: root,
+      config: { ...testConfig, skillScriptsEnabled: false },
+      sandboxRunner: fakeRunner,
+    } as unknown as AgentToolContext;
+    expect(
+      buildAgentTools(disabledCtx, { canRunSkillScripts: true }).map((t) => t.name),
+    ).not.toContain("run_skill_script");
+
+    const enabledCtx = {
+      skillsDir: root,
+      config: { ...testConfig, skillScriptsEnabled: true },
+      sandboxRunner: fakeRunner,
+    } as unknown as AgentToolContext;
+    expect(
+      buildAgentTools(enabledCtx, { canRunSkillScripts: false }).map((t) => t.name),
+    ).not.toContain("run_skill_script");
+    expect(
+      buildAgentTools(enabledCtx, { canRunSkillScripts: true }).map((t) => t.name),
+    ).toContain("run_skill_script");
+  });
 });
 
 describe("ConversationRuntime permission resolution", () => {
@@ -201,6 +233,8 @@ describe("ConversationRuntime permission resolution", () => {
     const userId = userWithRole("user", ["chat.use"]);
     expect(resolveConversationPermissions(handle.db, userId)).toEqual({
       skills: false,
+      skillScripts: false,
+      codeAnalysis: false,
       mcp: false,
       reports: false,
       memory: true,
@@ -208,6 +242,8 @@ describe("ConversationRuntime permission resolution", () => {
     });
     expect(runtimeFor(userId).permissions).toEqual({
       skills: false,
+      skillScripts: false,
+      codeAnalysis: false,
       mcp: false,
       reports: false,
       memory: true,
@@ -234,10 +270,12 @@ describe("ConversationRuntime permission resolution", () => {
     expect(resolveConversationPermissions(handle.db, withExport).export).toBe(true);
   });
 
-  it("keeps skills and mcp for the member preset", () => {
+  it("keeps skills and mcp for the member preset without skill.script.run or analysis.code.run", () => {
     const userId = userWithRole("user");
     expect(runtimeFor(userId).permissions).toEqual({
       skills: true,
+      skillScripts: false,
+      codeAnalysis: false,
       mcp: true,
       reports: true,
       memory: true,
@@ -245,10 +283,12 @@ describe("ConversationRuntime permission resolution", () => {
     });
   });
 
-  it("keeps skills and mcp for an admin", () => {
+  it("keeps skills, skillScripts, codeAnalysis, and mcp for an admin", () => {
     const userId = userWithRole("admin");
     expect(runtimeFor(userId).permissions).toEqual({
       skills: true,
+      skillScripts: true,
+      codeAnalysis: true,
       mcp: true,
       reports: true,
       memory: true,
@@ -268,6 +308,8 @@ describe("ConversationRuntime permission resolution", () => {
     });
     expect(runtime.permissions).toEqual({
       skills: false,
+      skillScripts: false,
+      codeAnalysis: false,
       mcp: false,
       reports: false,
       memory: false,

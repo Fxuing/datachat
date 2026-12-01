@@ -15,8 +15,35 @@ services:
       # Public origin users open in the browser (comma separated for several).
       APP_ORIGIN: ${APP_ORIGIN:-http://localhost:5173}
       TRUST_PROXY: "true"
+      SKILL_SCRIPTS_ENABLED: ${SKILL_SCRIPTS_ENABLED:-false}
+      CODE_ANALYSIS_ENABLED: ${CODE_ANALYSIS_ENABLED:-false}
+      SKILL_SANDBOX_URL: ${SKILL_SANDBOX_URL:-unix:///run/datachat-sandbox/sandbox.sock}
     volumes:
       - datachat-data:/data
+      - sandbox-ipc:/run/datachat-sandbox
+    restart: unless-stopped
+
+  sandbox:
+    profiles: ["sandbox"]
+    image: ${IMAGE_PREFIX-fxuing/}datachat-sandbox:${DATACHAT_VERSION:-latest}
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.sandbox
+    network_mode: "none"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 1g
+    cpus: "1.0"
+    environment:
+      SANDBOX_MEM_MB: "768"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m
+    volumes:
+      - sandbox-ipc:/run/datachat-sandbox
     restart: unless-stopped
 
   web:
@@ -34,3 +61,4 @@ services:
 
 volumes:
   datachat-data:
+  sandbox-ipc:

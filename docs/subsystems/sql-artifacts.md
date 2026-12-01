@@ -47,7 +47,8 @@ tool/route
 
 ## Artifact 契约
 
-- `artifacts.kind` 为 `result`、`chart` 或 `excel`。结果行保存在 `DATA_DIR/artifacts/*.jsonl`（视情况 gzip）；SQLite 存 id、属主、会话/run、列、行数、截断标记、相对存储路径和时间戳。
+- `artifacts.kind` 为 `result`、`chart`、`excel` 或 `image`。结果行保存在 `DATA_DIR/artifacts/*.jsonl`（视情况 gzip），静态统计图保存为 `DATA_DIR/artifacts/<id>.png`；SQLite 存 id、属主、会话/run、列、行数、截断标记、相对存储路径、轻量 `spec_json`（如 `{ title, mimeType: "image/png", sizeBytes, width?, height? }`）和时间戳。
+- `GET /api/artifacts/:id/image`（需要 `chat.use` 权限与属主/管理员 + `artifactRunVisible` 校验）直接返回 `image/png` 并附带 `X-Content-Type-Options: nosniff`（缺失底层 PNG 返回 410）。`create_report` 允许通过 `[[artifact:<id>]]` 或 `[[image:<id>]]` 引用 `kind = "image"` 的统计图。
 - 值会针对 BigInt、Date、Buffer、Decimal 和非有限数字做编码/解码（`encodeValue`/`decodeValue`）。不要直接对驱动返回的行做 `JSON.stringify`。
 - 预览行是给 UI 的有界切片。完整行通过 artifact API 分页读取；导出直接流式发送文件。
 - artifact 按 `userId` 作用域，并可选按会话/run 作用域。下载或图表必须校验访问权；绝不能接受任意文件路径。
@@ -58,7 +59,7 @@ tool/route
 
 ## 审计契约
 
-`query_audit` 记录用户、数据源、会话/run、动作（`query`/`explain` 等）、SQL 文本、状态（`ok`/`rejected`/`error`）、行数、耗时、错误信息，以及可空的 `scope_reason`（错误码或 `SCOPED`）。审计行只追加；不要把成功记录改成拒绝。管理端审计页/分页读取这些行；索引和筛选条件要保持稳定。
+`query_audit` 记录用户、数据源、会话/run、动作（`query`/`explain`/`skill_script_run`/`code_analysis_run` 等）、SQL 或 Python 代码文本、状态（`ok`/`rejected`/`error`/`timeout`）、行数、耗时、错误信息，以及可空的 `scope_reason`（错误码或 `SCOPED`）。审计行只追加；不要把成功记录改成拒绝。管理端审计页/分页读取这些行；索引和筛选条件要保持稳定。
 
 ## 失败行为
 

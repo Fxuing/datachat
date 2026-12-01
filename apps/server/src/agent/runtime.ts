@@ -27,6 +27,7 @@ import { createAgentModelRuntime, resolveChatModel } from "./model-runtime.js";
 import { QuestionBridge, type AskUserAnswerInput, type AskUserAnswerVerdict } from "./question-bridge.js";
 import type { ConversationPermissions } from "./resources.js";
 import { createConversationSession } from "./session.js";
+import { createSkillSandboxRunner, type ScriptSandboxRunner } from "./skill-sandbox.js";
 import { materializeSkills, type MaterializeSkillsInput } from "./skills.js";
 import type { AgentToolContext } from "./tools/context.js";
 import { enabledProviderIds } from "../services/llm-catalog.js";
@@ -94,10 +95,22 @@ export function resolveConversationPermissions(
   userId: string,
 ): ConversationPermissions {
   const user = findUserById(db, userId);
-  if (!user) return { skills: false, mcp: false, reports: false, memory: false, export: false };
+  if (!user) {
+    return {
+      skills: false,
+      skillScripts: false,
+      codeAnalysis: false,
+      mcp: false,
+      reports: false,
+      memory: false,
+      export: false,
+    };
+  }
   const access = resolveUserAccess(db, user);
   return {
     skills: access.permissions.has("skill.use"),
+    skillScripts: access.permissions.has("skill.script.run"),
+    codeAnalysis: access.permissions.has("analysis.code.run"),
     mcp: access.permissions.has("mcp.use"),
     reports: access.permissions.has("report.create"),
     memory: isMemoryEnabled(db, user.id),
@@ -528,6 +541,8 @@ export interface RuntimeManagerOptions {
   pools: PoolRegistry;
   artifacts: ArtifactStore;
   drivers?: DriverRegistry;
+  /** Optional sandbox runner override; defaults to `createSkillSandboxRunner(config)`. */
+  sandboxRunner?: ScriptSandboxRunner;
   /** Shared provider catalog resolver; defaults to a private lazy runtime. */
   getModelRuntime?: () => Promise<ModelRuntime>;
   bus?: RunEventBus;
@@ -553,6 +568,7 @@ export class RuntimeManager {
   private readonly pools: PoolRegistry;
   private readonly artifacts: ArtifactStore;
   private readonly drivers: DriverRegistry | undefined;
+  private readonly sandboxRunner: ScriptSandboxRunner | undefined;
   private readonly modelRuntimeFactory: (() => Promise<ModelRuntime>) | undefined;
   private readonly createSession: ConversationSessionFactory;
   private readonly onRunComplete: ((runId: string) => void) | undefined;
@@ -571,6 +587,7 @@ export class RuntimeManager {
     this.pools = options.pools;
     this.artifacts = options.artifacts;
     this.drivers = options.drivers;
+    this.sandboxRunner = options.sandboxRunner ?? createSkillSandboxRunner(options.config);
     this.modelRuntimeFactory = options.getModelRuntime;
     this.bus = options.bus ?? new RunEventBus();
     this.onRunComplete =
@@ -584,12 +601,24 @@ export class RuntimeManager {
       options.createSession ??
       (async ({ conversation, userId, permissions, questionBridge, onMemoryUsed, extraInstructions }) => {
         const runtime = await this.getModelRuntime();
+        const allowScriptExecution = Boolean(
+          permissions.skills &&
+            permissions.skillScripts &&
+            this.config.skillScriptsEnabled &&
+            this.sandboxRunner,
+        );
+        const allowCodeAnalysis = Boolean(
+          permissions.codeAnalysis &&
+            this.config.codeAnalysisEnabled &&
+            this.sandboxRunner,
+        );
         const skillsDir = await materializeSkillsForPermissions(
           this.db,
           {
             conversationId: conversation.id,
             datasourceId: conversation.datasourceId,
             dataDir: this.config.dataDir,
+            allowScriptExecution,
           },
           permissions,
         );
@@ -606,9 +635,12 @@ export class RuntimeManager {
           ...(onMemoryUsed ? { onMemoryUsed } : {}),
           canCreateReports: permissions.reports,
           canExportData: permissions.export,
+          canRunSkillScripts: allowScriptExecution,
+          canRunCodeAnalysis: allowCodeAnalysis,
           pools: this.pools,
           artifacts: this.artifacts,
           ...(this.drivers ? { drivers: this.drivers } : {}),
+          ...(this.sandboxRunner ? { sandboxRunner: this.sandboxRunner } : {}),
           questionBridge,
           ...(extraInstructions ? { extraInstructions } : {}),
         });
