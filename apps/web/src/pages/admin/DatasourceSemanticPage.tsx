@@ -6,6 +6,7 @@ import {
   BookOpen,
   Code2,
   GitFork,
+  HeartPulse,
   MessageSquareWarning,
   Pencil,
   Plus,
@@ -14,6 +15,8 @@ import {
 } from "lucide-react";
 import { AdminShell } from "../../components/admin/AdminShell";
 import { ConfirmDialog } from "../../components/admin/ConfirmDialog";
+import { DatasourceHealthBanner } from "../../components/admin/DatasourceHealthBanner";
+import { DatasourceHealthPanel } from "../../components/admin/DatasourceHealthPanel";
 import { SemanticFeedbackPanel } from "../../components/admin/SemanticFeedbackPanel";
 import {
   SqlExampleDialog,
@@ -40,8 +43,11 @@ import {
   deleteSemanticRelation,
   deleteSqlExample,
   fetchMe,
+  generateDatasourceBenchmarks,
+  getDatasourceHealth,
   getSemanticLayer,
   previewSemanticRecall,
+  startDatasourceEvalRun,
   updateSemanticMetric,
   updateSemanticRelation,
   updateSqlExample,
@@ -63,7 +69,7 @@ import {
 } from "../../lib/sql-metric-extract";
 import { cn } from "../../lib/utils";
 
-type Tab = "metrics" | "relations" | "examples" | "feedback";
+type Tab = "metrics" | "relations" | "examples" | "feedback" | "health";
 
 function exampleSourceLabel(source: SqlExample["source"]): { label: string; className: string } {
   if (source === "feedback_fix") {
@@ -89,6 +95,11 @@ function splitLines(raw: string): string[] {
     .filter(Boolean);
 }
 
+type MetricModalPrefill = ExtractedMetricDraft & {
+  synonyms?: string[];
+  unit?: string | null;
+};
+
 function MetricEditorDialog({
   metric,
   prefill,
@@ -99,7 +110,7 @@ function MetricEditorDialog({
   onClose,
 }: {
   metric: SemanticMetric | null;
-  prefill?: ExtractedMetricDraft | null;
+  prefill?: MetricModalPrefill | null;
   tables: SemanticSchemaTableOption[];
   saving: boolean;
   error: string | null;
@@ -107,7 +118,9 @@ function MetricEditorDialog({
   onClose: () => void;
 }) {
   const [name, setName] = useState(metric?.name ?? prefill?.name ?? "");
-  const [synonymsText, setSynonymsText] = useState((metric?.synonyms ?? []).join("、"));
+  const [synonymsText, setSynonymsText] = useState(
+    (metric?.synonyms ?? prefill?.synonyms ?? []).join("、"),
+  );
   const [sqlExpression, setSqlExpression] = useState(
     metric?.sqlExpression ?? prefill?.sqlExpression ?? "",
   );
@@ -116,7 +129,7 @@ function MetricEditorDialog({
     (metric?.defaultFilters ?? prefill?.defaultFilters ?? []).join("\n"),
   );
   const [timeColumn, setTimeColumn] = useState(metric?.timeColumn ?? prefill?.timeColumn ?? "");
-  const [unit, setUnit] = useState(metric?.unit ?? "");
+  const [unit, setUnit] = useState(metric?.unit ?? prefill?.unit ?? "");
   const [description, setDescription] = useState(metric?.description ?? prefill?.description ?? "");
   const [activeCandidateIdx, setActiveCandidateIdx] = useState(0);
   const [localError, setLocalError] = useState<string | null>(null);
@@ -333,6 +346,7 @@ function MetricEditorDialog({
 
 function RelationEditorDialog({
   relation,
+  prefill,
   tables,
   saving,
   error,
@@ -340,18 +354,25 @@ function RelationEditorDialog({
   onClose,
 }: {
   relation: SemanticRelation | null;
+  prefill?: SemanticRelationInput | null;
   tables: SemanticSchemaTableOption[];
   saving: boolean;
   error: string | null;
   onSave: (input: SemanticRelationInput) => void;
   onClose: () => void;
 }) {
-  const [leftTable, setLeftTable] = useState(relation?.leftTable ?? "");
-  const [leftColumn, setLeftColumn] = useState(relation?.leftColumn ?? "");
-  const [rightTable, setRightTable] = useState(relation?.rightTable ?? "");
-  const [rightColumn, setRightColumn] = useState(relation?.rightColumn ?? "");
-  const [joinType, setJoinType] = useState<SemanticJoinType>(relation?.joinType ?? "left");
-  const [description, setDescription] = useState(relation?.description ?? "");
+  const [leftTable, setLeftTable] = useState(relation?.leftTable ?? prefill?.leftTable ?? "");
+  const [leftColumn, setLeftColumn] = useState(relation?.leftColumn ?? prefill?.leftColumn ?? "");
+  const [rightTable, setRightTable] = useState(relation?.rightTable ?? prefill?.rightTable ?? "");
+  const [rightColumn, setRightColumn] = useState(
+    relation?.rightColumn ?? prefill?.rightColumn ?? "",
+  );
+  const [joinType, setJoinType] = useState<SemanticJoinType>(
+    relation?.joinType ?? prefill?.joinType ?? "left",
+  );
+  const [description, setDescription] = useState(
+    relation?.description ?? prefill?.description ?? "",
+  );
   const [localError, setLocalError] = useState<string | null>(null);
 
   const leftCols = useMemo(
@@ -512,11 +533,12 @@ export default function DatasourceSemanticPage() {
   const [metricModal, setMetricModal] = useState<{
     mode: "new" | "edit";
     item: SemanticMetric | null;
-    prefill?: ExtractedMetricDraft;
+    prefill?: MetricModalPrefill;
   } | null>(null);
   const [relationModal, setRelationModal] = useState<{
     mode: "new" | "edit";
     item: SemanticRelation | null;
+    prefill?: SemanticRelationInput;
   } | null>(null);
   const [exampleModal, setExampleModal] = useState<{
     mode: "new" | "edit";
@@ -531,6 +553,9 @@ export default function DatasourceSemanticPage() {
   >(null);
   const [previewQuery, setPreviewQuery] = useState("");
   const [previewResult, setPreviewResult] = useState<string | null>(null);
+  const [bannerNotice, setBannerNotice] = useState<{ kind: "error" | "info"; text: string } | null>(
+    null,
+  );
 
   const meQuery = useQuery({ queryKey: queryKeys.me, queryFn: fetchMe });
   const semanticQuery = useQuery({
@@ -538,13 +563,70 @@ export default function DatasourceSemanticPage() {
     queryFn: () => getSemanticLayer(datasourceId as string),
     enabled: Boolean(datasourceId),
   });
+  const healthQuery = useQuery({
+    queryKey: queryKeys.datasourceHealth(datasourceId ?? "", 7),
+    queryFn: () => getDatasourceHealth(datasourceId as string, 7),
+    enabled: Boolean(datasourceId),
+    retry: false,
+    refetchInterval: (query) =>
+      query.state.data?.latestEvalRun?.status === "running" ? 2000 : false,
+  });
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: queryKeys.semanticLayer(datasourceId ?? "") });
     void queryClient.invalidateQueries({
       queryKey: queryKeys.semanticFeedbackAll(datasourceId ?? ""),
     });
+    void queryClient.invalidateQueries({
+      queryKey: queryKeys.datasourceHealthAll(datasourceId ?? ""),
+    });
   };
+
+  const generateCheckupMutation = useMutation({
+    mutationFn: () => generateDatasourceBenchmarks(datasourceId as string, 8),
+    onSuccess: (res) => {
+      setTab("health");
+      setBannerNotice({
+        kind: "info",
+        text: `已生成 ${res.created.length} 道初始化体检草稿题，请对照大白话口径与真实数字确认转正。`,
+      });
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.datasourceHealthAll(datasourceId ?? ""),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.datasourceBenchmarksAll(datasourceId ?? ""),
+      });
+    },
+    onError: (err) => {
+      setBannerNotice({
+        kind: "error",
+        text: describeApiError(err, "生成体检题失败"),
+      });
+    },
+  });
+
+  const runEvalMutation = useMutation({
+    mutationFn: () =>
+      startDatasourceEvalRun(datasourceId as string, {
+        includeDrafts: (healthQuery.data?.benchmarks.verified ?? 0) === 0,
+      }),
+    onSuccess: () => {
+      setTab("health");
+      setBannerNotice(null);
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.datasourceHealthAll(datasourceId ?? ""),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.datasourceEvalRuns(datasourceId ?? ""),
+      });
+    },
+    onError: (err) => {
+      setBannerNotice({
+        kind: "error",
+        text: describeApiError(err, "启动回归评测失败"),
+      });
+    },
+  });
 
   const saveMetricMutation = useMutation({
     mutationFn: (vars: { id: string | null; input: SemanticMetricInput }) =>
@@ -669,22 +751,25 @@ export default function DatasourceSemanticPage() {
     <AdminShell user={user}>
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
         <div className="mx-auto max-w-5xl space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <Button variant="ghost" size="sm" onClick={() => navigate("/admin/datasources")}>
-                <ArrowLeft className="h-3.5 w-3.5" />
-                返回数据源
-              </Button>
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={() => navigate("/admin/datasources")}
+              className="-ml-1.5 inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 text-xs font-medium text-muted transition-colors hover:bg-subtle hover:text-ink"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              返回数据源
+            </button>
+            <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <h1 className="text-lg font-semibold text-ink">
+                <h1 className="text-xl font-semibold tracking-tight text-ink">
                   指标与语义层{data ? ` · ${data.datasource.name}` : ""}
                 </h1>
-                <p className="text-xs text-muted">
+                <p className="mt-1 text-xs text-muted">
                   配置业务指标口径、标准表关联与 Few-Shot SQL 示例，并将用户点赞/点踩反馈沉淀为可持续演进的查询知识库。
                 </p>
               </div>
-            </div>
-            <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2">
               {tab === "metrics" ? (
                 <Button
                   size="sm"
@@ -707,6 +792,15 @@ export default function DatasourceSemanticPage() {
                   <Plus className="h-3.5 w-3.5" />
                   新建表关联
                 </Button>
+              ) : tab === "health" ? (
+                <Button
+                  size="sm"
+                  onClick={() => generateCheckupMutation.mutate()}
+                  disabled={generateCheckupMutation.isPending}
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {generateCheckupMutation.isPending ? "生成中…" : "AI 生成体检题"}
+                </Button>
               ) : (
                 <Button
                   size="sm"
@@ -719,10 +813,56 @@ export default function DatasourceSemanticPage() {
                   新建 SQL 示例
                 </Button>
               )}
+              </div>
             </div>
           </div>
 
+          {bannerNotice ? (
+            <div
+              role={bannerNotice.kind === "error" ? "alert" : "status"}
+              className={cn(
+                "rounded-lg border px-3 py-2 text-xs",
+                bannerNotice.kind === "error"
+                  ? "border-danger/25 bg-dangersoft text-danger"
+                  : "border-brand/25 bg-brandsoft/60 text-brandtext",
+              )}
+            >
+              {bannerNotice.text}
+            </div>
+          ) : null}
+
+          <DatasourceHealthBanner
+            health={healthQuery.data}
+            isLoading={healthQuery.isPending}
+            runningEval={runEvalMutation.isPending}
+            generating={generateCheckupMutation.isPending}
+            onOpenHealthTab={() => setTab("health")}
+            onOpenFeedbackTab={() => setTab("feedback")}
+            onGenerateCheckup={() => generateCheckupMutation.mutate()}
+            onRunEval={() => runEvalMutation.mutate()}
+          />
+
           <div className="flex flex-wrap items-center gap-1 border-b border-line">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "health"}
+              onClick={() => setTab("health")}
+              className={cn(
+                "inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors",
+                tab === "health"
+                  ? "border-brand text-brandtext"
+                  : "border-transparent text-muted hover:text-ink",
+              )}
+            >
+              <HeartPulse className="h-3.5 w-3.5" />
+              健康与金标
+              {healthQuery.data ? (
+                <span className="rounded-full bg-subtle px-1.5 py-0.2 text-[10px] text-inksoft tabular-nums">
+                  {healthQuery.data.benchmarks.verified}
+                </span>
+              ) : null}
+            </button>
             <button
               type="button"
               role="tab"
@@ -1053,6 +1193,65 @@ export default function DatasourceSemanticPage() {
                 </div>
               )}
             </div>
+          ) : tab === "health" ? (
+            <DatasourceHealthPanel
+              datasourceId={datasourceId as string}
+              health={healthQuery.data}
+              tables={tables}
+              generating={generateCheckupMutation.isPending}
+              onGenerateCheckup={() => generateCheckupMutation.mutate()}
+              onSwitchTab={(target) => setTab(target)}
+              onPromoteToMetricFromSql={(sqlText, question) => {
+                const draft = extractMetricDraftFromSql({
+                  sql: sqlText,
+                  prompt: question ?? "",
+                });
+                saveMetricMutation.reset();
+                setMetricModal({ mode: "new", item: null, prefill: draft });
+              }}
+              onOpenMetricFromAssist={(draft) => {
+                saveMetricMutation.reset();
+                setMetricModal({
+                  mode: "new",
+                  item: null,
+                  prefill: {
+                    name: draft.name,
+                    synonyms: draft.synonyms,
+                    unit: draft.unit,
+                    sqlExpression: draft.sqlExpression,
+                    tableName: draft.tableName ?? "",
+                    defaultFilters: draft.defaultFilters,
+                    timeColumn: draft.timeColumn ?? "",
+                    description: draft.description ?? "",
+                    sourceSql: "",
+                    candidates: [],
+                  },
+                });
+              }}
+              onOpenRelationModal={() => {
+                saveRelationMutation.reset();
+                setRelationModal({ mode: "new", item: null });
+              }}
+              onOpenRelationFromAssist={(draft) => {
+                saveRelationMutation.reset();
+                setRelationModal({
+                  mode: "new",
+                  item: null,
+                  prefill: {
+                    leftTable: draft.leftTable,
+                    leftColumn: draft.leftColumn,
+                    rightTable: draft.rightTable,
+                    rightColumn: draft.rightColumn,
+                    joinType: draft.joinType,
+                    description: draft.description,
+                  },
+                });
+              }}
+              onOpenExampleFromBenchmark={(prefill) => {
+                saveExampleMutation.reset();
+                setExampleModal({ mode: "new", item: null, prefill });
+              }}
+            />
           ) : (
             <SemanticFeedbackPanel
               datasourceId={datasourceId as string}
@@ -1123,6 +1322,7 @@ export default function DatasourceSemanticPage() {
       {relationModal ? (
         <RelationEditorDialog
           relation={relationModal.item}
+          prefill={relationModal.prefill}
           tables={tables}
           saving={saveRelationMutation.isPending}
           error={

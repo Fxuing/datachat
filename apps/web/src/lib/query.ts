@@ -45,6 +45,14 @@ export const queryKeys = {
   semanticFeedback: (id: string, rating: string, status: string) =>
     ["semantic-feedback", id, rating, status] as const,
   semanticFeedbackAll: (id: string) => ["semantic-feedback", id] as const,
+  datasourceHealthAll: (id: string) => ["datasource-health", id] as const,
+  datasourceHealth: (id: string, days = 7) => ["datasource-health", id, "overview", days] as const,
+  datasourceBenchmarksAll: (id: string) => ["datasource-health", id, "benchmarks"] as const,
+  datasourceBenchmarks: (id: string, status: string) =>
+    ["datasource-health", id, "benchmarks", status] as const,
+  datasourceEvalRuns: (id: string) => ["datasource-health", id, "eval-runs"] as const,
+  datasourceEvalRun: (id: string, runId: string) =>
+    ["datasource-health", id, "eval-run", runId] as const,
   scopeColumns: (id: string) => ["scope-columns", id] as const,
   scopeDiagnostics: (id: string, userId: string) => ["scope-diagnostics", id, userId] as const,
   scopeDenials: (id: string) => ["scope-denials", id] as const,

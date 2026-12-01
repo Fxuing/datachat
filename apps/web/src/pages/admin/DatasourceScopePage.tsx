@@ -1,7 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, CheckCircle2, RefreshCw, ShieldCheck, ShieldOff, Trash2 } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CheckCircle2,
+  RefreshCw,
+  ShieldCheck,
+  ShieldOff,
+  Trash2,
+} from "lucide-react";
 import { AdminShell } from "../../components/admin/AdminShell";
 import { ConfirmDialog } from "../../components/admin/ConfirmDialog";
 import { Button } from "../../components/ui/button";
@@ -323,6 +331,7 @@ function ScopeRulesDialog({ tableName, columns, initialRules, onClose, onSave }:
 
 export default function DatasourceScopePage() {
   const { datasourceId } = useParams<{ datasourceId: string }>();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<Record<string, DraftPolicy>>({});
   const [tableFilter, setTableFilter] = useState("");
@@ -583,15 +592,24 @@ export default function DatasourceScopePage() {
     <AdminShell user={user}>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-5xl space-y-6 px-6 py-6">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h1 className="text-xl font-semibold tracking-tight text-ink">
-                行级数据权限{datasource ? ` · ${datasource.name}` : ""}
-              </h1>
-              <p className="mt-1 max-w-2xl text-sm text-muted">
-                启用后，查询会被改写成按配置条件过滤的派生表；未分类的表一律拒绝，历史结果按生成时的数据范围快照判断可见性。
-              </p>
-            </div>
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={() => navigate("/admin/datasources")}
+              className="-ml-1.5 inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 text-xs font-medium text-muted transition-colors hover:bg-subtle hover:text-ink"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              返回数据源
+            </button>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h1 className="text-xl font-semibold tracking-tight text-ink">
+                  行级数据权限{datasource ? ` · ${datasource.name}` : ""}
+                </h1>
+                <p className="mt-1 max-w-2xl text-sm text-muted">
+                  启用后，查询会被改写成按配置条件过滤的派生表；未分类的表一律拒绝，历史结果按生成时的数据范围快照判断可见性。
+                </p>
+              </div>
             <div className="flex items-center gap-2">
               <span
                 className={cn(
@@ -625,6 +643,7 @@ export default function DatasourceScopePage() {
                   启用
                 </Button>
               )}
+              </div>
             </div>
           </div>
 

@@ -40,6 +40,8 @@ export function SqlExampleDialog({
   const [question, setQuestion] = useState(example?.question ?? prefill?.question ?? "");
   const [sqlText, setSqlText] = useState(example?.sqlText ?? prefill?.sqlText ?? "");
   const [notes, setNotes] = useState(example?.notes ?? prefill?.notes ?? "");
+  const [alsoAddBenchmark, setAlsoAddBenchmark] = useState(false);
+  const [benchmarkQuestion, setBenchmarkQuestion] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
 
   const isPromoting = !example && Boolean(prefill?.sourceRunId);
@@ -61,6 +63,12 @@ export function SqlExampleDialog({
       notes: notes.trim() || null,
       ...(!example && prefill?.source ? { source: prefill.source } : {}),
       ...(!example && prefill?.sourceRunId ? { sourceRunId: prefill.sourceRunId } : {}),
+      ...(!example && alsoAddBenchmark
+        ? {
+            alsoAddBenchmark: true,
+            ...(benchmarkQuestion.trim() ? { benchmarkQuestion: benchmarkQuestion.trim() } : {}),
+          }
+        : {}),
     });
   };
 
@@ -123,6 +131,39 @@ export function SqlExampleDialog({
                 placeholder="例如：复购客户需按 HAVING COUNT(*) >= 2 过滤，且排除取消单。"
               />
             </div>
+
+            {!example ? (
+              <div className="space-y-2 rounded-lg border border-line bg-subtle/50 p-3">
+                <label className="flex items-start gap-2 text-xs text-ink">
+                  <input
+                    type="checkbox"
+                    checked={alsoAddBenchmark}
+                    onChange={(e) => setAlsoAddBenchmark(e.target.checked)}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    <span className="font-medium">同步加入本数据源金标回归集</span>
+                    <span className="block text-[11px] text-muted">
+                      防复发机制：在线回归评测该金标时会自动屏蔽本示例，验证模型是否真正学会了口径而非抄原题。
+                    </span>
+                  </span>
+                </label>
+                {alsoAddBenchmark ? (
+                  <div className="space-y-1 pl-5">
+                    <label htmlFor="ex-bm-question" className="text-[11px] font-medium text-inksoft">
+                      回归考题问法（可选，留空则由 AI 自动换种等价问法）
+                    </label>
+                    <Input
+                      id="ex-bm-question"
+                      value={benchmarkQuestion}
+                      maxLength={500}
+                      onChange={(e) => setBenchmarkQuestion(e.target.value)}
+                      placeholder="例如：各城市近一个月已付款的复购买家分别有多少人？"
+                    />
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
           </div>
 
           <DialogFooter className="px-5 py-3">

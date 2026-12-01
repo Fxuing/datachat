@@ -161,6 +161,7 @@ function renderPage() {
       <MemoryRouter initialEntries={["/admin/datasources/ds-1/scope"]}>
         <Routes>
           <Route path="/admin/datasources/:datasourceId/scope" element={<DatasourceScopePage />} />
+          <Route path="/admin/datasources" element={<div>数据源列表页</div>} />
           <Route path="/chat" element={<div>聊天页</div>} />
         </Routes>
       </MemoryRouter>
@@ -175,12 +176,16 @@ afterEach(() => {
 describe("DatasourceScopePage", () => {
   it("renders the classification table with the saved policy", async () => {
     stubApi();
+    const browser = userEvent.setup();
     renderPage();
     expect(await screen.findByText(/行级数据权限 · analytics/)).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "orders 模式" })).toHaveTextContent("按条件过滤");
     expect(screen.getByText(/dept_id 属于（IN） 部门 ID/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "编辑条件" })).toBeInTheDocument();
     expect(screen.getByText(/所有已缓存表均已分类/)).toBeInTheDocument();
+
+    await browser.click(screen.getByRole("button", { name: "返回数据源" }));
+    expect(await screen.findByText("数据源列表页")).toBeInTheDocument();
   });
 
   it("saves edited policies and surfaces coverage errors on enable", async () => {
