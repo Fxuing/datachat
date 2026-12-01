@@ -27,10 +27,12 @@ import {
   updateSqlExample,
 } from "../db/repositories/sql-examples.js";
 import { buildSemanticBlock } from "../services/semantic-layer.js";
+import type { DatasourceBenchmarkService } from "../services/datasource-benchmark.js";
 
 export interface AdminSemanticRouteOptions {
   db: Db;
   drivers?: DriverRegistry;
+  benchmarkService?: DatasourceBenchmarkService;
 }
 
 const datasourceParamsSchema = z.object({ datasourceId: z.string().uuid() });
@@ -101,6 +103,9 @@ const createExampleSchema = z.object({
   source: z.enum(["manual", "feedback_up", "feedback_fix"]).optional(),
   sourceRunId: z.string().trim().min(1).max(100).optional().nullable(),
   enabled: z.boolean().optional(),
+  alsoAddBenchmark: z.boolean().optional(),
+  benchmarkQuestion: z.string().trim().min(1).max(500).optional(),
+  benchmarkExplanation: z.string().trim().max(1000).optional().nullable(),
 });
 
 const updateExampleSchema = z
@@ -387,7 +392,26 @@ export async function adminSemanticRoutes(
         markRunFeedbackPromoted(opts.db, body.data.sourceRunId);
       }
 
-      return reply.code(201).send({ example });
+      let benchmark = null;
+      if (body.data.alsoAddBenchmark && opts.benchmarkService) {
+        const useParaphrase = !body.data.benchmarkQuestion;
+        benchmark = await opts.benchmarkService
+          .createBenchmark({
+            datasourceId: datasource.id,
+            userId: request.user!.sub,
+            question: body.data.benchmarkQuestion ?? body.data.question,
+            referenceSql: body.data.sqlText,
+            explanation: body.data.benchmarkExplanation ?? body.data.notes ?? null,
+            status: "verified",
+            source: body.data.source ?? "manual",
+            sourceRunId: body.data.sourceRunId ?? null,
+            sourceExampleId: example.id,
+            paraphrase: useParaphrase,
+          })
+          .catch(() => null);
+      }
+
+      return reply.code(201).send(benchmark ? { example, benchmark } : { example });
     },
   );
 

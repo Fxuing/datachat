@@ -16,6 +16,7 @@
 | Schema 缓存 | 持久化快照/错误、24h TTL、并发去重、过期回退 | [`schema-refresh.ts`](../../apps/server/src/services/schema-refresh.ts)、[`schema-cache.ts`](../../apps/server/src/db/repositories/schema-cache.ts) |
 | 管理路由 | 驱动列表（`GET /api/datasources/drivers`）、CRUD、测试、schema 刷新、数据目录（`GET /api/datasources/:id/catalog`）、权限检查 | [`datasources.ts`](../../apps/server/src/routes/datasources.ts)、[`datasource-schema.ts`](../../apps/server/src/routes/datasource-schema.ts) |
 | 轻量语义层与 Few-Shot 知识库 | 按数据源管理业务指标口径、同义词、标准表关联、Few-Shot SQL 示例库与用户问答反馈沉淀，并在每轮对话按需召回注入 | [`semantic-layer.ts` 服务](../../apps/server/src/services/semantic-layer.ts)、[`semantic-layer.ts` 仓储](../../apps/server/src/db/repositories/semantic-layer.ts)、[`sql-examples.ts` 仓储](../../apps/server/src/db/repositories/sql-examples.ts)、[`admin-semantic.ts`](../../apps/server/src/routes/admin-semantic.ts)、[`DatasourceSemanticPage.tsx`](../../apps/web/src/pages/admin/DatasourceSemanticPage.tsx) |
+| 数据源问数健康监测、初始化体检与在线金标 | 客观计算数据就绪度（0–100）、聚合数据源级线上运行信号（SQL 一次过率、空结果率、赞/踩）、零 SQL 候选题生成/自然语言纠偏转正、防泄露在线金标回归评测、Schema 漂移联动扫描与只读采样 AI 注释/口径诊断 | [`datasource-health.ts`](../../apps/server/src/services/datasource-health.ts)、[`datasource-health-assist.ts`](../../apps/server/src/services/datasource-health-assist.ts)、[`datasource-benchmark.ts`](../../apps/server/src/services/datasource-benchmark.ts)、[`datasource-benchmarks.ts` 仓储](../../apps/server/src/db/repositories/datasource-benchmarks.ts)、[`admin-datasource-health.ts`](../../apps/server/src/routes/admin-datasource-health.ts)、[`DatasourceHealthBanner.tsx`](../../apps/web/src/components/admin/DatasourceHealthBanner.tsx)、[`DatasourceHealthPanel.tsx`](../../apps/web/src/components/admin/DatasourceHealthPanel.tsx)、[`ReadinessAssistDialog.tsx`](../../apps/web/src/components/admin/ReadinessAssistDialog.tsx) |
 | 授权检查 | 用户/角色/直接数据源访问 | [`access.ts`](../../apps/server/src/auth/access.ts) |
 
 `datasources.password_cipher` 与 `datasources.options_json` 中带 `__enc` 标记的 `secret: true` 扩展字段保存加密秘密。绝不记录或返回明文密码与敏感选项；列表响应仅返回公开 `options` 与 `secretOptionKeys`（已配置密钥键名列表）；探测错误通过 `safeErrorMessage` 传递并抹掉秘密。
@@ -51,7 +52,12 @@ schema 端点读取同一份缓存；不暴露凭据或查询数据。当数据�
 - 删除仍被会话引用的数据源必须返回 `409`；成功后清理 schema 缓存/pool/授权。
 - schema 快照是元数据，不是安全边界：表名/列名可以出现在 prompt 里，但行数据仍然必须走 `db_query`。
 - 轻量语义层与 Few-Shot 示例库通过 `createSemanticExtension` 在 `before_agent_start` 钩子按当前提问召回启用中的指标、关联与最多 3 条验证 SQL 示例（并记录命中次数）。每条入库的 SQL 示例在保存时必须通过对应驱动方言的 `guardSql` 只读校验并提取引用表；当数据源启用行级数据权限时，为非管理员过滤掉任何涉及未开放/拒绝表或未识别出表名的示例、指标与关联，绝不借语义层或 Few-Shot 泄露受限表名。
-- 管理员可在语义层页面查看该数据源下用户的点赞/点踩反馈及对应 SQL，支持一键纠错并沉淀为 SQL 示例（自动将关联反馈标为 `promoted`）或直接标记忽略。
+- 管理员可在语义层页面查看该数据源下用户的点赞/点踩反馈及对应 SQL，支持一键纠错并沉淀为 SQL 示例（自动将关联反馈标为 `promoted`）或直接标记忽略；新建/沉淀 SQL 示例时可勾选 `alsoAddBenchmark`，同步写入已核验在线金标（关联 `sourceExampleId`/`sourceRunId` 并在可选省略考题时自动改写问法）。
+- **数据源问数健康监测与在线金标（`admin.datasources`）：**
+  - `GET /api/admin/datasources/:datasourceId/health` 聚合客观数据就绪度体检（Schema 注释覆盖、孤岛表关联、无注释编码/多时间列/软删除歧义、知识覆盖，按数据量与缺注释数排序 `priorityTables`）、近 N 天线上运行信号（仅统计 `runId` 非空的真实对话 `query_audit`，排除评测自身查询，输出 SQL 一次过率、空结果率与平均每问 SQL 数）、金标分布/历史回归趋势、`semanticStaleSinceLastEval`（基于 `computeSemanticRevisionHash`）及 `staleKnowledge`（扫描 `drifted` 金标与最新 Schema 中消失表影响的指标/关联/示例）。
+  - `POST /api/admin/datasources/:datasourceId/health/assist` 提供只读 AI 就绪度诊断与注释完善辅助（`comments` / `enum_audit` / `metrics` / `relations`）：仅通过 `runGuardedQuery`（`maxRows: 10, timeoutMs: 5000`）采样目标表前 5 行样例与编码列 `GROUP BY` 分布并立即清理临时 artifact；检测“注释与真实数据不一致（`commentMismatches`）”，使用服务端确定性函数（`buildTableCommentDdl` / `buildColumnCommentDdl`）生成语法合法的 `ALTER TABLE` / `COMMENT ON` 注释脚本供管理员/DBA 离线执行（DataChat 绝不自动执行 DDL），并输出可直接一键采纳写入语义层的指标/关联草稿。
+  - 在线金标状态机为 `draft` / `verified` / `drifted` / `archived`。初始化体检（`POST .../benchmarks/generate`）、预览（`.../preview`）、自然语言纠偏（`.../refine`）与在线回归评测（`POST .../eval-runs`）均必须走 `runGuardedQuery` 读取有界结果并立即清理临时 artifact 文件；SQLite 仅保存最多 10 行预览和 3 行差异 sample。
+  - 在线回归评测严格串行执行，同数据源同一时间只允许一个 `running` 任务（并发返回 `409 EVAL_ALREADY_RUNNING`）；每题先跑 `referenceSql` 取实时真值（失败则标记该金标为 `drifted` 而非算模型答错），再调用 Agent（通过 `createSemanticExtension` 的 `excludeExampleIds` / `excludeSourceRunIds` / `recordUsage: false` 屏蔽同源示例，防止开卷泄露与污染 `useCount`），最终复用 `compareResultSets` 对比结果集并计算较上次已完成批次的 `improvedCount` / `regressedCount`。
 - DDL 或连接修改后要显式失效缓存。管理员可以立即刷新，不能只依赖 TTL。
 
 ## 失败行为
@@ -76,6 +82,8 @@ pnpm exec vitest run packages/datasource-sdk/test/sdk.test.ts \
   apps/server/test/datasource-plugins.test.ts \
   apps/server/test/datasource.test.ts \
   apps/server/test/datasource-schema.test.ts \
+  apps/server/test/datasource-health.test.ts \
+  apps/server/test/semantic-layer.test.ts \
   apps/server/test/schema-refresh.test.ts \
   apps/server/test/db-schema-lazy.test.ts \
   apps/server/test/probe.test.ts \

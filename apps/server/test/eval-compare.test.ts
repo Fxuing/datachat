@@ -67,4 +67,50 @@ describe("compareResultSets", () => {
       equal: true,
     });
   });
+
+  it("matches a subset of columns and reordered columns when allowExtraColumns is true", () => {
+    const expected = result(
+      [
+        ["相机", 10, 5000],
+        ["电脑", 5, 3000],
+      ],
+      ["cat", "qty", "amt"],
+    );
+    const actualWithExtras = result(
+      [
+        ["电脑", 3000, 5, 600, 2],
+        ["相机", 5000, 10, 500, 1],
+      ],
+      ["cat", "amt", "qty", "avg_price", "rk"],
+    );
+
+    expect(compareResultSets(expected, actualWithExtras)).toMatchObject({
+      equal: false,
+      reason: "column_count",
+    });
+
+    expect(
+      compareResultSets(expected, actualWithExtras, { allowExtraColumns: true }),
+    ).toEqual({ equal: true });
+
+    // Ordered comparison still rejects out-of-order rows even with allowExtraColumns.
+    expect(
+      compareResultSets(expected, actualWithExtras, {
+        ordered: true,
+        allowExtraColumns: true,
+      }),
+    ).toMatchObject({ equal: false, reason: "value_mismatch" });
+
+    // Value mismatch on expected column values still fails.
+    const wrongValues = result(
+      [
+        ["电脑", 3000, 5, 600],
+        ["相机", 9999, 10, 999],
+      ],
+      ["cat", "amt", "qty", "avg_price"],
+    );
+    expect(
+      compareResultSets(expected, wrongValues, { allowExtraColumns: true }),
+    ).toMatchObject({ equal: false, reason: "value_mismatch" });
+  });
 });

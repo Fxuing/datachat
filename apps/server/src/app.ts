@@ -9,6 +9,7 @@ import { adminUserRoutes } from "./routes/admin-users.js";
 import { adminDepartmentRoutes } from "./routes/admin-departments.js";
 import { adminDatasourcePluginRoutes } from "./routes/admin-datasource-plugins.js";
 import { adminDataScopeRoutes } from "./routes/admin-data-scope.js";
+import { adminDatasourceHealthRoutes } from "./routes/admin-datasource-health.js";
 import { adminSemanticRoutes } from "./routes/admin-semantic.js";
 import { adminRoleRoutes } from "./routes/admin-roles.js";
 import { adminSkillRoutes } from "./routes/admin-skills.js";
@@ -49,6 +50,11 @@ import { createRunSuggestionsService } from "./services/suggestions.js";
 import { OpenRateLimiter } from "./services/open-platform-auth.js";
 import { OpenWebhookService } from "./services/open-platform-webhook.js";
 import { OpenExecutionService } from "./services/open-platform-execution.js";
+import {
+  DatasourceBenchmarkService,
+  type BenchmarkAgentRunner,
+  type BenchmarkLlmGenerator,
+} from "./services/datasource-benchmark.js";
 import type { AppConfig } from "./config.js";
 import type { Db } from "./db/client.js";
 
@@ -76,6 +82,10 @@ export interface BuildAppOptions {
   openWebhookFetch?: typeof fetch;
   /** Test seam for Open Platform sync execution timeout. */
   openSyncTimeoutMs?: number;
+  /** Test seam for datasource benchmark AI checkup/refinement generation. */
+  benchmarkLlmGenerator?: BenchmarkLlmGenerator;
+  /** Test seam for datasource online benchmark agent execution. */
+  benchmarkAgentRunner?: BenchmarkAgentRunner;
 }
 
 export function normalizeOrigin(value: string): string | null {
@@ -118,6 +128,8 @@ export async function buildApp({
   suggestionsGenerator,
   openWebhookFetch,
   openSyncTimeoutMs,
+  benchmarkLlmGenerator,
+  benchmarkAgentRunner,
 }: BuildAppOptions): Promise<FastifyInstance> {
   const app = Fastify({
     logger: { level: config.logLevel },
@@ -195,7 +207,6 @@ export async function buildApp({
   }
 
   await app.register(adminDataScopeRoutes, { db, drivers });
-  await app.register(adminSemanticRoutes, { db, drivers });
   await app.register(adminRoleRoutes, { db });
   await app.register(adminSkillRoutes, { db, agentDir: config.agentDir });
   await app.register(adminMcpRoutes, { db, config, mcpTestTimeoutMs });
@@ -207,6 +218,18 @@ export async function buildApp({
     new ArtifactStore(db, path.join(config.dataDir, "artifacts"));
   await artifacts.init();
   const pools = injectedPools ?? new PoolRegistry(drivers);
+  const benchmarkService = new DatasourceBenchmarkService({
+    db,
+    config,
+    pools,
+    artifacts,
+    drivers,
+    getModelRuntime: () => modelRuntime.get(),
+    ...(benchmarkLlmGenerator ? { llmGenerator: benchmarkLlmGenerator } : {}),
+    ...(benchmarkAgentRunner ? { agentRunner: benchmarkAgentRunner } : {}),
+  });
+  await app.register(adminSemanticRoutes, { db, drivers, benchmarkService });
+  await app.register(adminDatasourceHealthRoutes, { db, benchmarkService });
   const agentRuntime =
     injectedAgentRuntime ??
     new RuntimeManager({
@@ -295,6 +318,7 @@ export async function buildApp({
   });
 
   app.addHook("onClose", async () => {
+    await benchmarkService.shutdown();
     await openExecution.shutdown();
     await openWebhooks.shutdown();
     await scheduledTasks.shutdown();

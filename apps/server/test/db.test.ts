@@ -31,6 +31,9 @@ const APP_TABLES = [
   "dashboards",
   "data_scope_policies",
   "data_scope_rules",
+  "datasource_benchmarks",
+  "datasource_eval_results",
+  "datasource_eval_runs",
   "datasource_grants",
   "datasource_plugins",
   "datasource_schema_cache",
@@ -91,6 +94,15 @@ const INTEGRITY_INDEXES: Record<string, string[]> = {
     "data_scope_policies_datasource_idx",
   ],
   data_scope_rules: ["data_scope_rules_policy_idx"],
+  datasource_benchmarks: [
+    "datasource_benchmarks_ds_status_idx",
+    "datasource_benchmarks_source_run_idx",
+  ],
+  datasource_eval_results: [
+    "datasource_eval_results_run_idx",
+    "datasource_eval_results_benchmark_idx",
+  ],
+  datasource_eval_runs: ["datasource_eval_runs_ds_started_idx"],
   datasource_grants: [
     "datasource_grants_datasource_user_unique",
     "datasource_grants_user_idx",
@@ -335,8 +347,8 @@ describe("database lifecycle", () => {
     expect(migrateDb(handle.db, { migrationsFolder: v0Dir })).toBe(1);
     insertRawUser(handle.sqlite, { id: "legacy-admin", username: "legacy", role: "admin" });
 
-    expect(migrateDb(handle.db)).toBe(31);
-    expect(migrateDb(handle.db)).toBe(31);
+    expect(migrateDb(handle.db)).toBe(32);
+    expect(migrateDb(handle.db)).toBe(32);
 
     expect(findUserByUsername(handle.db, "legacy")?.id).toBe("legacy-admin");
     expect(indexNames(handle.sqlite)).toContain("users_username_nocase_unique");

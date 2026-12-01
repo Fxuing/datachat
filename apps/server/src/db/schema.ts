@@ -1047,3 +1047,131 @@ export const openWebhookDeliveries = sqliteTable(
     check("open_webhook_deliveries_status_check", sql`${t.status} in ('pending', 'ok', 'failed')`),
   ],
 );
+
+/** Online golden benchmarks per datasource (AI checkup drafts, verified zero-SQL benchmarks, or feedback-promoted regression cases). */
+export const datasourceBenchmarks = sqliteTable(
+  "datasource_benchmarks",
+  {
+    id: text("id").primaryKey(),
+    datasourceId: text("datasource_id")
+      .notNull()
+      .references(() => datasources.id, { onDelete: "cascade" }),
+    question: text("question").notNull(),
+    referenceSql: text("reference_sql").notNull(),
+    explanation: text("explanation"),
+    category: text("category", {
+      enum: ["summary", "ranking", "trend", "join", "filter", "metric", "other"],
+    })
+      .notNull()
+      .default("other"),
+    ordered: integer("ordered").notNull().default(0),
+    status: text("status", {
+      enum: ["draft", "verified", "drifted", "archived"],
+    })
+      .notNull()
+      .default("draft"),
+    source: text("source", {
+      enum: ["checkup_ai", "manual", "feedback_fix", "feedback_up"],
+    })
+      .notNull()
+      .default("manual"),
+    sourceRunId: text("source_run_id"),
+    sourceExampleId: text("source_example_id"),
+    tablesJson: text("tables_json").notNull().default("[]"),
+    lastPreviewJson: text("last_preview_json"),
+    lastEvalStatus: text("last_eval_status", {
+      enum: ["passed", "failed", "drifted", "error"],
+    }),
+    lastEvalAt: integer("last_eval_at"),
+    verifiedBy: text("verified_by").references(() => users.id, { onDelete: "set null" }),
+    verifiedAt: integer("verified_at"),
+    createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [
+    index("datasource_benchmarks_ds_status_idx").on(t.datasourceId, t.status),
+    index("datasource_benchmarks_source_run_idx").on(t.sourceRunId),
+    check(
+      "datasource_benchmarks_status_check",
+      sql`${t.status} in ('draft', 'verified', 'drifted', 'archived')`,
+    ),
+    check(
+      "datasource_benchmarks_source_check",
+      sql`${t.source} in ('checkup_ai', 'manual', 'feedback_fix', 'feedback_up')`,
+    ),
+    check("datasource_benchmarks_ordered_check", sql`${t.ordered} in (0, 1)`),
+  ],
+);
+
+/** Online evaluation run records per datasource. */
+export const datasourceEvalRuns = sqliteTable(
+  "datasource_eval_runs",
+  {
+    id: text("id").primaryKey(),
+    datasourceId: text("datasource_id")
+      .notNull()
+      .references(() => datasources.id, { onDelete: "cascade" }),
+    trigger: text("trigger", { enum: ["manual", "checkup", "schedule"] })
+      .notNull()
+      .default("manual"),
+    status: text("status", { enum: ["running", "completed", "failed", "cancelled"] })
+      .notNull()
+      .default("running"),
+    modelId: text("model_id"),
+    semanticRevisionHash: text("semantic_revision_hash"),
+    totalCases: integer("total_cases").notNull().default(0),
+    verifiedCases: integer("verified_cases").notNull().default(0),
+    passedCases: integer("passed_cases").notNull().default(0),
+    failedCases: integer("failed_cases").notNull().default(0),
+    driftedCases: integer("drifted_cases").notNull().default(0),
+    /** Pass rate in basis points (0..10000); null when there are zero valid (non-drifted) cases. */
+    passRate: integer("pass_rate"),
+    improvedCount: integer("improved_count").notNull().default(0),
+    regressedCount: integer("regressed_count").notNull().default(0),
+    durationMs: integer("duration_ms"),
+    error: text("error"),
+    createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+    startedAt: integer("started_at").notNull(),
+    finishedAt: integer("finished_at"),
+  },
+  (t) => [
+    index("datasource_eval_runs_ds_started_idx").on(t.datasourceId, t.startedAt),
+    check(
+      "datasource_eval_runs_status_check",
+      sql`${t.status} in ('running', 'completed', 'failed', 'cancelled')`,
+    ),
+  ],
+);
+
+/** Per-benchmark result rows for an online evaluation run. */
+export const datasourceEvalResults = sqliteTable(
+  "datasource_eval_results",
+  {
+    id: text("id").primaryKey(),
+    evalRunId: text("eval_run_id")
+      .notNull()
+      .references(() => datasourceEvalRuns.id, { onDelete: "cascade" }),
+    benchmarkId: text("benchmark_id")
+      .notNull()
+      .references(() => datasourceBenchmarks.id, { onDelete: "cascade" }),
+    question: text("question").notNull(),
+    referenceSql: text("reference_sql").notNull(),
+    generatedSql: text("generated_sql"),
+    status: text("status", { enum: ["passed", "failed", "drifted", "error"] }).notNull(),
+    failureReason: text("failure_reason"),
+    errorMessage: text("error_message"),
+    diffJson: text("diff_json"),
+    prevStatus: text("prev_status"),
+    durationMs: integer("duration_ms").notNull().default(0),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [
+    index("datasource_eval_results_run_idx").on(t.evalRunId),
+    index("datasource_eval_results_benchmark_idx").on(t.benchmarkId, t.createdAt),
+    check(
+      "datasource_eval_results_status_check",
+      sql`${t.status} in ('passed', 'failed', 'drifted', 'error')`,
+    ),
+  ],
+);
