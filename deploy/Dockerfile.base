@@ -38,8 +38,9 @@ WORKDIR /app
 
 # Pre-create empty mount/workspace directories owned by node so no recursive
 # `chown -R` ever duplicates node_modules into a new layer.
-RUN mkdir -p /data /app/apps/server /app/packages/shared /app/packages/datasource-sdk /app/agent \
-    && chown -R node:node /app /data
+RUN mkdir -p /data /app/apps/server /app/packages/shared /app/packages/datasource-sdk /app/agent /run/datachat-sandbox \
+    && chown -R node:node /app /data \
+    && chmod 0777 /run/datachat-sandbox
 
 COPY --chown=node:node --from=deps-builder /app/node_modules ./node_modules
 COPY --chown=node:node --from=deps-builder /app/apps/server/node_modules ./apps/server/node_modules

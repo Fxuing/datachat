@@ -18,7 +18,8 @@ RUN pip install --no-cache-dir -r ./requirements.txt \
     && groupadd --system --gid 10001 sandbox \
     && useradd --system --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin sandbox \
     && mkdir -p /run/datachat-sandbox /tmp/jobs \
-    && chown -R sandbox:sandbox /run/datachat-sandbox /tmp/jobs
+    && chown -R sandbox:sandbox /run/datachat-sandbox /tmp/jobs \
+    && chmod 0777 /run/datachat-sandbox
 
 COPY --chown=root:root apps/sandbox/server.py apps/sandbox/runner_exec.py ./
 RUN chmod 0444 /app/server.py /app/runner_exec.py /app/requirements.txt

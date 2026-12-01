@@ -41,6 +41,39 @@ describe("normalizeChartOption", () => {
     });
     expect((multi?.legend as { top: number }).top).toBe(4);
   });
+
+  it("places historical pie chart legends at the bottom with scroll and label overlap guards", () => {
+    const normalized = normalizeChartOption({
+      legend: { top: 0 },
+      series: [
+        {
+          type: "pie",
+          radius: ["40%", "70%"],
+          data: [
+            { name: "wechat", value: 42 },
+            { name: "alipay", value: 35 },
+          ],
+        },
+      ],
+    });
+
+    const legend = normalized?.legend as Record<string, unknown>;
+    expect(legend.top).toBeUndefined();
+    expect(legend).toMatchObject({
+      type: "scroll",
+      bottom: 0,
+      left: "center",
+    });
+    expect((normalized?.series as Record<string, unknown>[])[0]).toMatchObject({
+      type: "pie",
+      radius: ["36%", "60%"],
+      center: ["50%", "44%"],
+      avoidLabelOverlap: true,
+      label: { overflow: "truncate" },
+      labelLine: { length: 10, length2: 10 },
+      labelLayout: { hideOverlap: true },
+    });
+  });
 });
 
 describe("chart view mode detection and transforms", () => {
@@ -106,6 +139,16 @@ describe("chart view mode detection and transforms", () => {
     const pie = transformChartOption(barOption, "pie", "default");
     const pieSeries = (pie?.series as { type: string; data: { name: string; value: number }[] }[])[0]!;
     expect(pieSeries.type).toBe("pie");
+    expect(pieSeries).toMatchObject({
+      radius: ["36%", "60%"],
+      center: ["50%", "44%"],
+      labelLayout: { hideOverlap: true },
+    });
+    expect(pie?.legend).toMatchObject({
+      type: "scroll",
+      bottom: 0,
+      left: "center",
+    });
     expect(pieSeries.data).toEqual([
       { name: "华北", value: 300 },
       { name: "华南", value: 180 },

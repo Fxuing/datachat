@@ -261,13 +261,17 @@ export function buildChartOption(input: {
     const option: Record<string, unknown> = {
       color: NEUTRAL_COLORS,
       tooltip: { trigger: "item" },
-      legend: { top: 0 },
+      legend: { type: "scroll", bottom: 0, left: "center" },
       series: [
         {
           name: title,
           type: "pie",
-          radius: ["40%", "70%"],
+          radius: ["36%", "60%"],
+          center: ["50%", "44%"],
           avoidLabelOverlap: true,
+          label: { overflow: "truncate" },
+          labelLine: { length: 10, length2: 10 },
+          labelLayout: { hideOverlap: true },
           data: top,
         },
       ],

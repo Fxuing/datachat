@@ -132,7 +132,36 @@ function normalizeInternal(
   if (rawSeries.length > 0) next.series = mergedSeries;
 
   const isPie = rawSeries[0]?.type === "pie";
-  if (rawSeries.length > 1 || isPie) {
+  if (isPie) {
+    const rawLegend =
+      option.legend && typeof option.legend === "object"
+        ? { ...(option.legend as Record<string, unknown>) }
+        : {};
+    // Historical persisted pie charts used `legend: { top: 0 }`, which collided with upper labels.
+    delete rawLegend.top;
+    next.legend = {
+      ...rawLegend,
+      type: "scroll",
+      bottom: 0,
+      left: "center",
+      itemWidth: 12,
+      itemHeight: 10,
+      itemGap: 12,
+    };
+    next.series = mergedSeries.map((entry) =>
+      entry.type === "pie"
+        ? {
+            ...entry,
+            radius: ["36%", "60%"],
+            center: ["50%", "44%"],
+            avoidLabelOverlap: true,
+            label: { overflow: "truncate", ...(entry.label as object | undefined) },
+            labelLine: { length: 10, length2: 10, ...(entry.labelLine as object | undefined) },
+            labelLayout: { hideOverlap: true, ...(entry.labelLayout as object | undefined) },
+          }
+        : entry,
+    );
+  } else if (rawSeries.length > 1) {
     next.legend = { ...(option.legend as object | undefined), top: 4 };
   } else {
     delete next.legend;
@@ -403,20 +432,20 @@ export function transformChartOption(
       typeof firstSeries.name === "string" && firstSeries.name.trim()
         ? firstSeries.name
         : "数值";
-    return {
-      ...(normalized.color ? { color: normalized.color } : {}),
-      tooltip: { trigger: "item" },
-      legend: { top: 4, type: "scroll" },
-      series: [
-        {
-          name: seriesName,
-          type: "pie",
-          radius: ["40%", "70%"],
-          avoidLabelOverlap: true,
-          data: capped,
-        },
-      ],
-    };
+    return normalizeInternal(
+      {
+        ...(normalized.color ? { color: normalized.color } : {}),
+        tooltip: { trigger: "item" },
+        series: [
+          {
+            name: seriesName,
+            type: "pie",
+            data: capped,
+          },
+        ],
+      },
+      true,
+    );
   }
 
   if (targetMode === "bar" || targetMode === "line" || targetMode === "area") {

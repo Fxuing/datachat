@@ -107,6 +107,16 @@ describe("buildChartOption", () => {
     expect(data[0]).toEqual({ name: "25", value: 25 });
     expect(data[20]).toEqual({ name: OTHER_SLICE, value: 15 });
     expect((option.tooltip as { trigger: string }).trigger).toBe("item");
+    expect(option.legend).toEqual({ type: "scroll", bottom: 0, left: "center" });
+    expect(seriesOf(option)[0]).toMatchObject({
+      type: "pie",
+      radius: ["36%", "60%"],
+      center: ["50%", "44%"],
+      avoidLabelOverlap: true,
+      label: { overflow: "truncate" },
+      labelLine: { length: 10, length2: 10 },
+      labelLayout: { hideOverlap: true },
+    });
   });
 
   it("drops groups without numeric y instead of plotting 0 or ±Infinity", () => {

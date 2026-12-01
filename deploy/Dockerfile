@@ -62,8 +62,9 @@ ENV DATA_DIR=/data
 
 WORKDIR /app
 
-RUN mkdir -p /data /app/apps/server /app/packages/shared /app/packages/datasource-sdk /app/agent \
-    && chown -R node:node /app /data
+RUN mkdir -p /data /app/apps/server /app/packages/shared /app/packages/datasource-sdk /app/agent /run/datachat-sandbox \
+    && chown -R node:node /app /data \
+    && chmod 0777 /run/datachat-sandbox
 
 COPY --chown=node:node --from=deps-builder /app/node_modules ./node_modules
 COPY --chown=node:node --from=deps-builder /app/apps/server/node_modules ./apps/server/node_modules

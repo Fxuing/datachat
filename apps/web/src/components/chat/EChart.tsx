@@ -8,6 +8,8 @@ import {
   TooltipComponent,
 } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
+import { LabelLayout } from "echarts/features";
+import { normalizeChartOption } from "../../lib/chart-option";
 import {
   registerChartExporter,
   type ChartExportSnapshot,
@@ -25,6 +27,7 @@ setupECharts([
   LegendComponent,
   TitleComponent,
   TooltipComponent,
+  LabelLayout,
   CanvasRenderer,
 ]);
 
@@ -92,10 +95,16 @@ function withChartTheme(option: ChartOption, theme: Theme): ChartOption {
     ...(option.legend
       ? {
           legend: {
+            pageIconColor: ink,
+            pageIconInactiveColor: line,
             ...(option.legend as object | undefined),
             textStyle: {
               color: ink,
               ...((option.legend as AxisLike | undefined)?.textStyle as object | undefined),
+            },
+            pageTextStyle: {
+              color: ink,
+              ...((option.legend as AxisLike | undefined)?.pageTextStyle as object | undefined),
             },
           },
         }
@@ -175,8 +184,9 @@ export function renderChartOptionToPng(
   }
 
   try {
+    const normalized = normalizeChartOption(option) ?? option;
     offscreenChart.setOption(
-      { ...withChartTheme(option, "light"), animation: false },
+      { ...withChartTheme(normalized, "light"), animation: false },
       { notMerge: true },
     );
     const dataUrl = offscreenChart.getDataURL({
