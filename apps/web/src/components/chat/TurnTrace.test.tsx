@@ -473,4 +473,73 @@ describe("TurnTrace", () => {
     );
     expect(screen.getByText("脚本执行超时")).toBeInTheDocument();
   });
+
+  it("shows recalled semantic layer context and highlights metrics adopted by executed SQL", async () => {
+    const user = userEvent.setup();
+    const orderSql: ChatSql = {
+      sql: "SELECT DATE(o.pay_time) AS dt, SUM(o.pay_amount) AS gmv FROM orders o JOIN merchant m ON o.merchant_id = m.id WHERE o.order_status <> 50 GROUP BY DATE(o.pay_time) LIMIT 30",
+      auditId: "audit-sem-1",
+      status: "ok",
+    };
+    render(
+      <TurnTrace
+        status="ok"
+        tools={tools}
+        queries={[{ sql: orderSql, result }]}
+        semantic={{
+          metrics: [
+            {
+              id: "m-1",
+              name: "有效成交额",
+              tableName: "orders",
+              sqlExpression: "SUM(orders.pay_amount)",
+              defaultFilters: ["orders.order_status <> 50"],
+              timeColumn: "orders.pay_time",
+              unit: "元",
+            },
+            {
+              id: "m-2",
+              name: "退款金额",
+              tableName: "after_sale",
+              sqlExpression: "SUM(after_sale.refund_amount)",
+              defaultFilters: [],
+              timeColumn: null,
+              unit: "元",
+            },
+          ],
+          relations: [
+            {
+              id: "r-1",
+              leftTable: "orders",
+              leftColumn: "merchant_id",
+              rightTable: "merchant",
+              rightColumn: "id",
+              joinType: "left",
+            },
+          ],
+          examples: [
+            { id: "ex-1", question: "近 30 天各店铺成交额趋势", tables: ["orders", "merchant"] },
+          ],
+        }}
+      />,
+    );
+
+    const summary = screen.getByRole("button", { name: /本轮完成/ });
+    expect(summary).toHaveTextContent("指标：有效成交额");
+
+    await user.click(summary);
+    const semButton = screen.getByRole("button", { name: /语义口径 · 已采纳 1\/2 指标/ });
+    expect(semButton).toBeInTheDocument();
+
+    await user.click(semButton);
+    expect(screen.getByText(/已采纳（公式·默认过滤·时间列）/)).toBeInTheDocument();
+    expect(screen.getByText("已使用")).toBeInTheDocument();
+    expect(screen.getByText("近 30 天各店铺成交额趋势")).toBeInTheDocument();
+    // Un-adopted candidate metrics are folded by default when at least one metric was adopted
+    expect(screen.queryByText("退款金额")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "查看其他 1 个候选参考指标" }));
+    expect(screen.getByText("退款金额")).toBeInTheDocument();
+    expect(screen.getByText("候选参考")).toBeInTheDocument();
+  });
 });

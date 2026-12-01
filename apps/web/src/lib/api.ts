@@ -8,9 +8,10 @@ import {
   type ReportDetail,
   type ReportSummary,
   type RunMemory,
+  type RunSemanticContext,
 } from "@datachat/shared";
 
-export type { OptionFieldSchema, PublicDriverDescriptor };
+export type { OptionFieldSchema, PublicDriverDescriptor, RunSemanticContext };
 
 export class ApiError extends Error {
   readonly code: string;
@@ -466,6 +467,8 @@ export interface ChatMessage {
   thinkingSegments?: string[] | null;
   /** Memories that were injected into this turn. */
   memories?: RunMemory[] | null;
+  /** Semantic layer context injected into this turn. */
+  semantic?: RunSemanticContext | null;
   usage?: ChatUsage | null;
   durationMs?: number | null;
   feedback?: ChatFeedback | null;
@@ -971,6 +974,9 @@ export interface SqlExampleInput {
   source?: SqlExampleSource;
   sourceRunId?: string | null;
   enabled?: boolean;
+  alsoAddBenchmark?: boolean;
+  benchmarkQuestion?: string;
+  benchmarkExplanation?: string | null;
 }
 
 export interface FeedbackSqlEntry {
@@ -1109,7 +1115,7 @@ export function previewSemanticRecall(
 export function createSqlExample(
   datasourceId: string,
   input: SqlExampleInput,
-): Promise<{ example: SqlExample }> {
+): Promise<{ example: SqlExample; benchmark?: DatasourceBenchmark | null }> {
   return apiRequest(`/api/admin/datasources/${datasourceId}/semantic/examples`, {
     method: "POST",
     body: JSON.stringify(input),
@@ -1154,6 +1160,424 @@ export function updateDatasourceFeedbackStatus(
   return apiRequest(`/api/admin/datasources/${datasourceId}/semantic/feedback/${id}`, {
     method: "PATCH",
     body: JSON.stringify({ reviewStatus }),
+  });
+}
+
+export type ReadinessGrade = "excellent" | "good" | "fair" | "poor";
+export type ReadinessSeverity = "high" | "medium" | "low";
+export type ReadinessSuggestedAction =
+  | "refresh_schema"
+  | "ai_comments"
+  | "ai_enum_audit"
+  | "ai_metrics"
+  | "ai_relations"
+  | "generate_benchmarks"
+  | "verify_benchmarks";
+
+export interface ReadinessPriorityTable {
+  name: string;
+  comment: string | null;
+  rowEstimate: number | null;
+  totalColumns: number;
+  missingComments: number;
+  codedWithoutComment: number;
+}
+
+export interface ReadinessDimension {
+  key: "readability" | "relations" | "ambiguity" | "coverage";
+  label: string;
+  score: number;
+  weight: number;
+  summary: string;
+}
+
+export interface ReadinessIssue {
+  severity: ReadinessSeverity;
+  category: "schema" | "readability" | "relations" | "ambiguity" | "coverage";
+  title: string;
+  detail: string;
+  affectedTables: string[];
+  suggestedAction?: ReadinessSuggestedAction;
+}
+
+export interface ReadinessReport {
+  score: number;
+  grade: ReadinessGrade;
+  schemaAvailable: boolean;
+  schemaStale: boolean;
+  tableCount: number;
+  columnCount: number;
+  priorityTables?: ReadinessPriorityTable[];
+  dimensions: ReadinessDimension[];
+  issues: ReadinessIssue[];
+}
+
+export type BenchmarkCategory =
+  | "summary"
+  | "ranking"
+  | "trend"
+  | "join"
+  | "filter"
+  | "metric"
+  | "other";
+export type BenchmarkStatus = "draft" | "verified" | "drifted" | "archived";
+export type BenchmarkSource = "checkup_ai" | "manual" | "feedback_fix" | "feedback_up";
+export type EvalRunTrigger = "manual" | "checkup" | "schedule";
+export type EvalRunStatus = "running" | "completed" | "failed" | "cancelled";
+export type EvalResultStatus = "passed" | "failed" | "drifted" | "error";
+
+export interface BenchmarkPreviewSnapshot {
+  columns: string[];
+  rows: unknown[][];
+  rowCount: number;
+  truncated: boolean;
+  executedAt: number;
+}
+
+export interface EvalDiffSnapshot {
+  reason: string;
+  detail: string;
+  expectedSample?: unknown[][];
+  actualSample?: unknown[][];
+}
+
+export interface DatasourceBenchmark {
+  id: string;
+  datasourceId: string;
+  question: string;
+  referenceSql: string;
+  explanation: string | null;
+  category: BenchmarkCategory;
+  ordered: boolean;
+  status: BenchmarkStatus;
+  source: BenchmarkSource;
+  sourceRunId: string | null;
+  sourceExampleId: string | null;
+  tables: string[];
+  lastPreview: BenchmarkPreviewSnapshot | null;
+  lastEvalStatus: EvalResultStatus | null;
+  lastEvalAt: number | null;
+  verifiedBy: string | null;
+  verifiedAt: number | null;
+  createdBy: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface BenchmarkCounts {
+  total: number;
+  draft: number;
+  verified: number;
+  drifted: number;
+  archived: number;
+}
+
+export interface DatasourceEvalRun {
+  id: string;
+  datasourceId: string;
+  trigger: EvalRunTrigger;
+  status: EvalRunStatus;
+  modelId: string | null;
+  semanticRevisionHash: string | null;
+  totalCases: number;
+  verifiedCases: number;
+  passedCases: number;
+  failedCases: number;
+  driftedCases: number;
+  passRate: number | null;
+  improvedCount: number;
+  regressedCount: number;
+  durationMs: number | null;
+  error: string | null;
+  createdBy: string | null;
+  startedAt: number;
+  finishedAt: number | null;
+}
+
+export interface DatasourceEvalResult {
+  id: string;
+  evalRunId: string;
+  benchmarkId: string;
+  question: string;
+  referenceSql: string;
+  generatedSql: string | null;
+  status: EvalResultStatus;
+  failureReason: string | null;
+  errorMessage: string | null;
+  diff: EvalDiffSnapshot | null;
+  prevStatus: EvalResultStatus | null;
+  durationMs: number;
+  createdAt: number;
+}
+
+export interface StaleKnowledgeItem {
+  id: string;
+  label: string;
+  reason: string;
+  affectedTables: string[];
+}
+
+export interface StaleKnowledgeReport {
+  metrics: StaleKnowledgeItem[];
+  relations: StaleKnowledgeItem[];
+  examples: StaleKnowledgeItem[];
+}
+
+export interface DatasourceHealthOverview {
+  range: { days: number; from: number; to: number };
+  readiness: ReadinessReport;
+  benchmarks: BenchmarkCounts;
+  latestEvalRun: DatasourceEvalRun | null;
+  latestCompletedEvalRun: DatasourceEvalRun | null;
+  previousCompletedEvalRun: DatasourceEvalRun | null;
+  semanticStaleSinceLastEval: boolean;
+  recentTrend: Array<{
+    evalRunId: string;
+    startedAt: number;
+    passRate: number | null;
+    passedCases: number;
+    failedCases: number;
+    driftedCases: number;
+    modelId: string | null;
+  }>;
+  runtime: {
+    runs: {
+      total: number;
+      ok: number;
+      error: number;
+      aborted: number;
+      successRate: number;
+    };
+    queries: {
+      total: number;
+      ok: number;
+      rejected: number;
+      error: number;
+      timeout: number;
+      emptyResultCount: number;
+      emptyResultRate: number;
+      firstPassSqlRate: number;
+      avgSqlPerRun: number;
+    };
+    feedback: {
+      positive: number;
+      negative: number;
+      pendingNegative: number;
+      pendingPositive: number;
+    };
+  };
+  staleKnowledge: StaleKnowledgeReport;
+}
+
+export interface CreateBenchmarkInput {
+  question: string;
+  referenceSql: string;
+  explanation?: string | null;
+  category?: BenchmarkCategory;
+  ordered?: boolean;
+  status?: "draft" | "verified";
+  source?: "manual" | "feedback_fix" | "feedback_up";
+  sourceRunId?: string | null;
+  sourceExampleId?: string | null;
+  paraphrase?: boolean;
+}
+
+export function getDatasourceHealth(
+  datasourceId: string,
+  days = 7,
+): Promise<DatasourceHealthOverview> {
+  return apiRequest(`/api/admin/datasources/${datasourceId}/health?days=${days}`);
+}
+
+export function listDatasourceBenchmarks(
+  datasourceId: string,
+  status: BenchmarkStatus | "all" = "all",
+): Promise<{ items: DatasourceBenchmark[] }> {
+  return apiRequest(
+    `/api/admin/datasources/${datasourceId}/health/benchmarks?status=${status}`,
+  );
+}
+
+export function createDatasourceBenchmark(
+  datasourceId: string,
+  input: CreateBenchmarkInput,
+): Promise<{ benchmark: DatasourceBenchmark }> {
+  return apiRequest(`/api/admin/datasources/${datasourceId}/health/benchmarks`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateDatasourceBenchmark(
+  datasourceId: string,
+  id: string,
+  input: Partial<CreateBenchmarkInput> & { status?: "draft" | "verified" | "archived" },
+): Promise<{ benchmark: DatasourceBenchmark }> {
+  return apiRequest(`/api/admin/datasources/${datasourceId}/health/benchmarks/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+export function deleteDatasourceBenchmark(datasourceId: string, id: string): Promise<void> {
+  return apiRequest(`/api/admin/datasources/${datasourceId}/health/benchmarks/${id}`, {
+    method: "DELETE",
+  });
+}
+
+export function generateDatasourceBenchmarks(
+  datasourceId: string,
+  count = 8,
+): Promise<{ created: DatasourceBenchmark[]; skipped: number }> {
+  return apiRequest(`/api/admin/datasources/${datasourceId}/health/benchmarks/generate`, {
+    method: "POST",
+    body: JSON.stringify({ count }),
+  });
+}
+
+export function previewDatasourceBenchmark(
+  datasourceId: string,
+  id: string,
+): Promise<{ benchmark: DatasourceBenchmark; preview: BenchmarkPreviewSnapshot }> {
+  return apiRequest(`/api/admin/datasources/${datasourceId}/health/benchmarks/${id}/preview`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export function refineDatasourceBenchmark(
+  datasourceId: string,
+  id: string,
+  instruction: string,
+): Promise<{ benchmark: DatasourceBenchmark; preview: BenchmarkPreviewSnapshot }> {
+  return apiRequest(`/api/admin/datasources/${datasourceId}/health/benchmarks/${id}/refine`, {
+    method: "POST",
+    body: JSON.stringify({ instruction }),
+  });
+}
+
+export function verifyDatasourceBenchmark(
+  datasourceId: string,
+  id: string,
+): Promise<{ benchmark: DatasourceBenchmark }> {
+  return apiRequest(`/api/admin/datasources/${datasourceId}/health/benchmarks/${id}/verify`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export function listDatasourceEvalRuns(
+  datasourceId: string,
+): Promise<{ items: DatasourceEvalRun[] }> {
+  return apiRequest(`/api/admin/datasources/${datasourceId}/health/eval-runs`);
+}
+
+export function startDatasourceEvalRun(
+  datasourceId: string,
+  input: { benchmarkIds?: string[]; includeDrafts?: boolean; modelId?: string } = {},
+): Promise<{ evalRun: DatasourceEvalRun }> {
+  return apiRequest(`/api/admin/datasources/${datasourceId}/health/eval-runs`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function getDatasourceEvalRun(
+  datasourceId: string,
+  evalRunId: string,
+): Promise<{ evalRun: DatasourceEvalRun; results: DatasourceEvalResult[] }> {
+  return apiRequest(
+    `/api/admin/datasources/${datasourceId}/health/eval-runs/${evalRunId}`,
+  );
+}
+
+export function cancelDatasourceEvalRun(
+  datasourceId: string,
+  evalRunId: string,
+): Promise<{ evalRun: DatasourceEvalRun }> {
+  return apiRequest(
+    `/api/admin/datasources/${datasourceId}/health/eval-runs/${evalRunId}/cancel`,
+    {
+      method: "POST",
+      body: JSON.stringify({}),
+    },
+  );
+}
+
+export type ReadinessAssistKind = "comments" | "enum_audit" | "metrics" | "relations";
+
+export interface CommentMismatchItem {
+  table: string;
+  column: string;
+  currentComment: string | null;
+  observedValues: string[];
+  issue: string;
+  suggestion: string;
+}
+
+export interface TableCommentSuggestion {
+  table: string;
+  currentComment: string | null;
+  suggestedComment: string;
+  reason: string;
+  ddl: string;
+}
+
+export interface ColumnCommentSuggestion {
+  table: string;
+  column: string;
+  columnType: string;
+  currentComment: string | null;
+  suggestedComment: string;
+  observedSample: string[];
+  reason: string;
+  ddl: string;
+}
+
+export interface MetricAssistDraft {
+  name: string;
+  synonyms: string[];
+  description: string | null;
+  sqlExpression: string;
+  tableName: string | null;
+  defaultFilters: string[];
+  timeColumn: string | null;
+  unit: string | null;
+  reason: string;
+}
+
+export interface RelationAssistDraft {
+  leftTable: string;
+  leftColumn: string;
+  rightTable: string;
+  rightColumn: string;
+  joinType: SemanticJoinType;
+  description: string | null;
+  reason: string;
+}
+
+export interface ReadinessAssistResult {
+  kind: ReadinessAssistKind;
+  analyzedTables: string[];
+  summary: string;
+  priorityNotes: string[];
+  commentMismatches: CommentMismatchItem[];
+  tableSuggestions: TableCommentSuggestion[];
+  columnSuggestions: ColumnCommentSuggestion[];
+  metricDrafts: MetricAssistDraft[];
+  relationDrafts: RelationAssistDraft[];
+  combinedDdl: string | null;
+}
+
+export function assistDatasourceHealth(
+  datasourceId: string,
+  input: { kind: ReadinessAssistKind; tables?: string[] },
+  signal?: AbortSignal,
+): Promise<ReadinessAssistResult> {
+  return apiRequest(`/api/admin/datasources/${datasourceId}/health/assist`, {
+    method: "POST",
+    body: JSON.stringify(input),
+    signal,
   });
 }
 

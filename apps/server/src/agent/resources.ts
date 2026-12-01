@@ -8,6 +8,7 @@ import {
   createMcpExtension,
   type EventBusController,
 } from "@earendil-works/pi-coding-agent";
+import type { RunSemanticContext } from "@datachat/shared";
 import type { Db } from "../db/client.js";
 import type { AppConfig } from "../config.js";
 import { loadMcpFor } from "./mcp.js";
@@ -41,6 +42,8 @@ export interface ConversationResourcesInput {
   canUseMemory: boolean;
   /** Receives the memories injected into a turn, for the run's trace. */
   onMemoryUsed?: (items: MemoryUsageItem[]) => void;
+  /** Receives the semantic context injected into a turn, for the run's trace. */
+  onSemanticUsed?: (context: RunSemanticContext) => void;
   datasourceName: string;
   datasourceType: string;
   datasourceTypeLabel?: string;
@@ -141,6 +144,7 @@ export async function createConversationResources(
         db: input.db,
         datasourceId: input.datasourceId,
         userId: input.userId,
+        ...(input.onSemanticUsed ? { onSemanticUsed: input.onSemanticUsed } : {}),
       }),
     );
   }

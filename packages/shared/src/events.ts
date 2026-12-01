@@ -60,6 +60,42 @@ export const runMemorySchema = z.object({
 
 export type RunMemory = z.infer<typeof runMemorySchema>;
 
+export const runSemanticMetricSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  tableName: z.string().nullable().optional(),
+  sqlExpression: z.string(),
+  defaultFilters: z.array(z.string()).default([]),
+  timeColumn: z.string().nullable().optional(),
+  unit: z.string().nullable().optional(),
+});
+export type RunSemanticMetric = z.infer<typeof runSemanticMetricSchema>;
+
+export const runSemanticRelationSchema = z.object({
+  id: z.string(),
+  leftTable: z.string(),
+  leftColumn: z.string(),
+  rightTable: z.string(),
+  rightColumn: z.string(),
+  joinType: z.enum(["inner", "left", "right"]),
+});
+export type RunSemanticRelation = z.infer<typeof runSemanticRelationSchema>;
+
+export const runSemanticExampleSchema = z.object({
+  id: z.string(),
+  question: z.string(),
+  tables: z.array(z.string()).default([]),
+});
+export type RunSemanticExample = z.infer<typeof runSemanticExampleSchema>;
+
+/** Semantic context (metrics, relations & Few-Shot SQL examples) recalled into a turn. */
+export const runSemanticContextSchema = z.object({
+  metrics: z.array(runSemanticMetricSchema).default([]),
+  relations: z.array(runSemanticRelationSchema).default([]),
+  examples: z.array(runSemanticExampleSchema).default([]),
+});
+export type RunSemanticContext = z.infer<typeof runSemanticContextSchema>;
+
 export const runEventSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("run_queued"),
@@ -101,6 +137,11 @@ export const runEventSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("memory_used"),
     payload: z.object({ memories: z.array(runMemorySchema) }),
+  }),
+  /** Semantic layer context injected into this turn's system prompt. */
+  z.object({
+    type: z.literal("semantic_used"),
+    payload: runSemanticContextSchema,
   }),
   z.object({
     type: z.literal("tool_start"),

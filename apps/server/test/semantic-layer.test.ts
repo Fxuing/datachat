@@ -16,7 +16,11 @@ import { insertUser } from "../src/db/repositories/users.js";
 import { upsertScopePolicy } from "../src/db/repositories/data-scope.js";
 import { datasources, runEvents, runs } from "../src/db/schema.js";
 import { recordAudit } from "../src/services/audit.js";
-import { buildSemanticBlock, hasEnabledSemanticEntries } from "../src/services/semantic-layer.js";
+import {
+  buildSemanticBlock,
+  createSemanticExtension,
+  hasEnabledSemanticEntries,
+} from "../src/services/semantic-layer.js";
 import { testConfig } from "./helpers/config.js";
 
 let tmpDir: string;
@@ -373,5 +377,53 @@ describe("semantic layer admin api & recall", () => {
       cookies: { dc_session: adminCookie },
     });
     expect(delEx.statusCode).toBe(204);
+  });
+
+  it("reports recalled semantic context via onSemanticUsed and ignores callback errors", async () => {
+    await app.inject({
+      method: "POST",
+      url: `/api/admin/datasources/${datasourceId}/semantic/metrics`,
+      cookies: { dc_session: adminCookie },
+      payload: {
+        name: "GMV",
+        synonyms: ["成交额"],
+        sqlExpression: "SUM(orders.amount)",
+        tableName: "orders",
+        defaultFilters: ["orders.status = 'paid'"],
+        timeColumn: "orders.created_at",
+        unit: "元",
+      },
+    });
+
+    const reported: Array<{ metrics: Array<{ name: string }> }> = [];
+    let handler:
+      | ((event: { messageType: string; prompt: string; systemPrompt: string }) => Promise<unknown>)
+      | undefined;
+
+    createSemanticExtension({
+      db,
+      datasourceId,
+      userId: memberId,
+      onSemanticUsed: (ctx) => {
+        reported.push(ctx);
+        throw new Error("trace emission failed");
+      },
+    })({
+      on: (eventName: string, fn: typeof handler) => {
+        if (eventName === "before_agent_start") handler = fn;
+      },
+    } as never);
+
+    expect(handler).toBeDefined();
+    const res = (await handler!({
+      messageType: "user",
+      prompt: "查一下本周成交额",
+      systemPrompt: "BASE_PROMPT",
+    })) as { systemPrompt?: string } | undefined;
+
+    expect(res?.systemPrompt).toContain("<semantic_layer>");
+    expect(res?.systemPrompt).toContain("GMV");
+    expect(reported).toHaveLength(1);
+    expect(reported[0]?.metrics.map((m) => m.name)).toEqual(["GMV"]);
   });
 });

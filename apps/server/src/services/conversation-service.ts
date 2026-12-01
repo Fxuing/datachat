@@ -2,7 +2,12 @@ import { rm } from "node:fs/promises";
 import path from "node:path";
 import { eq } from "drizzle-orm";
 import type { Column } from "@datachat/shared";
-import { runEventSchema, type RunEvent, type RunMemory } from "@datachat/shared";
+import {
+  runEventSchema,
+  type RunEvent,
+  type RunMemory,
+  type RunSemanticContext,
+} from "@datachat/shared";
 import type { Db } from "../db/client.js";
 import { artifacts } from "../db/schema.js";
 import {
@@ -123,6 +128,8 @@ export interface ConversationMessage {
   thinkingSegments: string[] | null;
   /** Memories that were injected into this turn, for the trace. */
   memories: RunMemory[] | null;
+  /** Semantic context (metrics, relations, examples) injected into this turn. */
+  semantic: RunSemanticContext | null;
   usage: ConversationUsage | null;
   /** Wall-clock duration of the run, excluding queue time. */
   durationMs: number | null;
@@ -177,6 +184,7 @@ interface MessageGroup {
   thinking: string | null;
   thinkingSegments: string[] | null;
   memories: RunMemory[];
+  semantic: RunSemanticContext | null;
   deltas: string[];
   tools: ToolMessage[];
   results: ConversationResultMessage[];
@@ -248,6 +256,7 @@ function groupFor(grouped: Map<string, MessageGroup>, runId: string, createdAt: 
     thinking: null,
     thinkingSegments: null,
     memories: [],
+    semantic: null,
     deltas: [],
     tools: [],
     results: [],
@@ -277,6 +286,9 @@ function applyEvent(group: MessageGroup, event: RunEvent): void {
       break;
     case "memory_used":
       group.memories = event.payload.memories;
+      break;
+    case "semantic_used":
+      group.semantic = event.payload;
       break;
     case "text_delta":
       group.deltas.push(event.payload.text);
@@ -393,6 +405,7 @@ export function getConversationDetail(
       thinking: group.thinking,
       thinkingSegments: group.thinkingSegments,
       memories: group.memories.length > 0 ? group.memories : null,
+      semantic: group.semantic,
       usage: toUsage(run),
       durationMs:
         run?.startedAt != null && run.endedAt != null

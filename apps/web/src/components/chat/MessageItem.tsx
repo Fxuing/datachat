@@ -469,9 +469,16 @@ export function MessageItem({
   // recorded statement (or code analysis step) stay plain cards next to the answer.
   const { pairs, unmatched: rawUnmatched } = pairQueries(message.sqls, standaloneResults);
   const unmatched = rawUnmatched.filter((item) => !codeAnalysisResultIds.has(item.artifactId));
+  const hasSemantic = Boolean(
+    message.semantic &&
+      (message.semantic.metrics.length > 0 ||
+        message.semantic.relations.length > 0 ||
+        message.semantic.examples.length > 0),
+  );
   const hasTrace =
     Boolean(message.thinkingSegments?.some((segment) => segment.trim())) ||
     Boolean(message.thinking?.trim()) ||
+    hasSemantic ||
     Boolean(message.memories?.length) ||
     message.tools.length > 0 ||
     message.sqls.length > 0 ||
@@ -504,6 +511,7 @@ export function MessageItem({
           durationMs={message.durationMs}
           usage={message.usage ?? null}
           memories={message.memories}
+          semantic={message.semantic}
           onCreateReport={onCreateReport}
           creatingReport={creatingReport}
           canExport={canExport}

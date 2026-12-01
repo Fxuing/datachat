@@ -1,4 +1,10 @@
-import type { Column, ExcelSheetSpec, RunEvent, RunMemory } from "@datachat/shared";
+import type {
+  Column,
+  ExcelSheetSpec,
+  RunEvent,
+  RunMemory,
+  RunSemanticContext,
+} from "@datachat/shared";
 
 export type RunStatusValue = "idle" | "queued" | "running" | "ok" | "error" | "aborted";
 
@@ -122,6 +128,8 @@ export interface RunStreamState {
   thinkingSegments: string[];
   /** Memories injected into this turn, in the order the prompt lists them. */
   memories: RunMemory[];
+  /** Semantic context (metrics, relations, examples) injected into this turn. */
+  semantic: RunSemanticContext | null;
   tools: RunToolState[];
   sqls: RunSqlState[];
   results: RunResultState[];
@@ -148,6 +156,7 @@ export const initialRunStreamState: RunStreamState = {
   text: "",
   thinkingSegments: [""],
   memories: [],
+  semantic: null,
   tools: [],
   sqls: [],
   results: [],
@@ -291,6 +300,8 @@ export function runStreamReducer(
           }
           return { ...base, memories: merged };
         }
+        case "semantic_used":
+          return { ...base, semantic: event.payload };
         case "tool_start":
           return {
             ...base,

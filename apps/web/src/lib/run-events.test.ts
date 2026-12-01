@@ -63,6 +63,34 @@ describe("runStreamReducer", () => {
     expect(state.memories[0]?.scope).toBe("全局");
   });
 
+  it("stores semantic_used payload idempotently across reconnect replay", () => {
+    const event = {
+      type: "semantic_used" as const,
+      payload: {
+        metrics: [
+          {
+            id: "metric-1",
+            name: "有效成交额",
+            tableName: "orders",
+            sqlExpression: "SUM(orders.pay_amount)",
+            defaultFilters: ["orders.order_status <> 50"],
+            timeColumn: "orders.pay_time",
+            unit: "元",
+          },
+        ],
+        relations: [],
+        examples: [{ id: "ex-1", question: "近7天成交额", tables: ["orders"] }],
+      },
+    };
+
+    let state = apply(initialRunStreamState, 1, event);
+    expect(state.semantic?.metrics.map((m) => m.name)).toEqual(["有效成交额"]);
+
+    state = apply(state, 2, event);
+    expect(state.semantic?.metrics).toHaveLength(1);
+    expect(state.semantic?.examples).toHaveLength(1);
+  });
+
   it("tracks tool start/end updates in place and preserves arguments", () => {
     let state = apply(initialRunStreamState, 1, {
       type: "tool_start",

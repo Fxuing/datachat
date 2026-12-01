@@ -17,6 +17,7 @@ const RUN_EVENT_TYPES = [
   "text_delta",
   "thinking_delta",
   "memory_used",
+  "semantic_used",
   "tool_start",
   "tool_end",
   "sql",

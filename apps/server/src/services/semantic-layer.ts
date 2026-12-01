@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { RunSemanticContext } from "@datachat/shared";
 import type { Db } from "../db/client.js";
 import { findDatasource } from "../db/repositories/datasources.js";
 import { findUserById } from "../db/repositories/users.js";
@@ -33,6 +35,10 @@ export interface SemanticBlockInput {
   datasourceId: string;
   userId?: string;
   query: string;
+  /** Exclude specific SQL examples during online benchmark evaluation to prevent data leakage. */
+  excludeExampleIds?: string[];
+  /** Exclude SQL examples originating from the same run during online benchmark evaluation. */
+  excludeSourceRunIds?: string[];
 }
 
 export interface SemanticBlockResult {
@@ -371,7 +377,18 @@ export function buildSemanticBlock(input: SemanticBlockInput): SemanticBlockResu
       relationChars += line.length + 1;
     }
 
-    const scoredExamples = allExamples
+    const excludedIds = new Set(input.excludeExampleIds ?? []);
+    const excludedRunIds = new Set(input.excludeSourceRunIds ?? []);
+    const filteredExamples =
+      excludedIds.size === 0 && excludedRunIds.size === 0
+        ? allExamples
+        : allExamples.filter(
+            (example) =>
+              !excludedIds.has(example.id) &&
+              !(example.sourceRunId && excludedRunIds.has(example.sourceRunId)),
+          );
+
+    const scoredExamples = filteredExamples
       .map((example, index) => ({
         example,
         score: scoreExample(example, selectedTables, queryLower, tokens),
@@ -422,6 +439,27 @@ export interface SemanticExtensionOptions {
   db: Db;
   datasourceId: string;
   userId: string;
+  excludeExampleIds?: string[];
+  excludeSourceRunIds?: string[];
+  recordUsage?: boolean;
+  /** What was actually injected into this turn's prompt, for the run's trace. */
+  onSemanticUsed?: (context: RunSemanticContext) => void;
+}
+
+/** Deterministic SHA-256 fingerprint of enabled semantic metrics, relations & examples for stale-eval detection. */
+export function computeSemanticRevisionHash(db: Db, datasourceId: string): string {
+  const metrics = listSemanticMetrics(db, datasourceId, { onlyEnabled: true })
+    .map((m) => `m:${m.id}:${m.updatedAt}`)
+    .sort();
+  const relations = listSemanticRelations(db, datasourceId, { onlyEnabled: true })
+    .map((r) => `r:${r.id}:${r.updatedAt}`)
+    .sort();
+  const examples = listSqlExamples(db, datasourceId, { onlyEnabled: true })
+    .map((e) => `e:${e.id}:${e.updatedAt}`)
+    .sort();
+  return createHash("sha256")
+    .update(JSON.stringify({ metrics, relations, examples }))
+    .digest("hex");
 }
 
 /** Fast check so datasources without semantic definitions skip registering an extra hook. */
@@ -443,9 +481,13 @@ export function createSemanticExtension(options: SemanticExtensionOptions) {
         datasourceId: options.datasourceId,
         userId: options.userId,
         query: event.prompt,
+        ...(options.excludeExampleIds ? { excludeExampleIds: options.excludeExampleIds } : {}),
+        ...(options.excludeSourceRunIds
+          ? { excludeSourceRunIds: options.excludeSourceRunIds }
+          : {}),
       });
       if (!block.text) return undefined;
-      if (block.examples.length > 0) {
+      if (options.recordUsage !== false && block.examples.length > 0) {
         try {
           recordSqlExampleUsage(
             options.db,
@@ -453,6 +495,36 @@ export function createSemanticExtension(options: SemanticExtensionOptions) {
           );
         } catch {
           // Best-effort usage metric; must never fail a turn.
+        }
+      }
+      if (options.onSemanticUsed) {
+        try {
+          options.onSemanticUsed({
+            metrics: block.metrics.map((m) => ({
+              id: m.id,
+              name: m.name,
+              tableName: m.tableName,
+              sqlExpression: m.sqlExpression,
+              defaultFilters: m.defaultFilters,
+              timeColumn: m.timeColumn,
+              unit: m.unit,
+            })),
+            relations: block.relations.map((r) => ({
+              id: r.id,
+              leftTable: r.leftTable,
+              leftColumn: r.leftColumn,
+              rightTable: r.rightTable,
+              rightColumn: r.rightColumn,
+              joinType: r.joinType,
+            })),
+            examples: block.examples.map((e) => ({
+              id: e.id,
+              question: e.question,
+              tables: e.tables,
+            })),
+          });
+        } catch {
+          // Best-effort trace emission; must never fail a turn.
         }
       }
       return { systemPrompt: `${event.systemPrompt}\n\n${block.text}` };

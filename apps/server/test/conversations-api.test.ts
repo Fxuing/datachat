@@ -711,6 +711,26 @@ describe("conversation routes", () => {
         ],
       },
     });
+    appendRunEvent(db, {
+      runId: run.id,
+      conversationId: conversation.id,
+      type: "semantic_used",
+      payload: {
+        metrics: [
+          {
+            id: "metric-1",
+            name: "有效成交额",
+            tableName: "orders",
+            sqlExpression: "SUM(orders.pay_amount)",
+            defaultFilters: ["orders.order_status <> 50"],
+            timeColumn: "orders.pay_time",
+            unit: "元",
+          },
+        ],
+        relations: [],
+        examples: [],
+      },
+    });
     markRun(db, run.id, { status: "ok", endedAt: Date.now() });
 
     const app = await makeApp();
@@ -723,6 +743,21 @@ describe("conversation routes", () => {
       expect(response.json().messages[0].memories).toEqual([
         { id: "mem-1", kind: "preference", content: "默认使用柱状图", core: true, scope: "全局" },
       ]);
+      expect(response.json().messages[0].semantic).toEqual({
+        metrics: [
+          {
+            id: "metric-1",
+            name: "有效成交额",
+            tableName: "orders",
+            sqlExpression: "SUM(orders.pay_amount)",
+            defaultFilters: ["orders.order_status <> 50"],
+            timeColumn: "orders.pay_time",
+            unit: "元",
+          },
+        ],
+        relations: [],
+        examples: [],
+      });
     } finally {
       await app.close();
     }

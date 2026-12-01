@@ -1,5 +1,5 @@
 import type { AgentSession, ModelRuntime } from "@earendil-works/pi-coding-agent";
-import type { RunEvent } from "@datachat/shared";
+import type { RunEvent, RunSemanticContext } from "@datachat/shared";
 import { resolveUserAccess } from "../auth/access.js";
 import { isMemoryEnabled } from "../db/repositories/user-memories.js";
 import type { AppConfig } from "../config.js";
@@ -62,6 +62,8 @@ export type ConversationSessionFactory = (input: {
   permissions: ConversationPermissions;
   /** Memories injected into a turn, forwarded to the run's trace. */
   onMemoryUsed?: (items: MemoryUsageItem[]) => void;
+  /** Semantic context injected into a turn, forwarded to the run's trace. */
+  onSemanticUsed?: (context: RunSemanticContext) => void;
   /** Optional app-level extra instructions (Open Platform scenario customization). */
   extraInstructions?: string;
 }) => Promise<SessionBundle>;
@@ -375,6 +377,10 @@ export class ConversationRuntime {
           const active = this.activeJob?.runId;
           if (active) this.emitEvent(active, { type: "memory_used", payload: { memories } });
         },
+        onSemanticUsed: (semantic) => {
+          const active = this.activeJob?.runId;
+          if (active) this.emitEvent(active, { type: "semantic_used", payload: semantic });
+        },
       }).then((bundle) => {
         this.sessionBundle = bundle;
         return bundle;
@@ -599,7 +605,15 @@ export class RuntimeManager {
       });
     this.createSession =
       options.createSession ??
-      (async ({ conversation, userId, permissions, questionBridge, onMemoryUsed, extraInstructions }) => {
+      (async ({
+        conversation,
+        userId,
+        permissions,
+        questionBridge,
+        onMemoryUsed,
+        onSemanticUsed,
+        extraInstructions,
+      }) => {
         const runtime = await this.getModelRuntime();
         const allowScriptExecution = Boolean(
           permissions.skills &&
@@ -633,6 +647,7 @@ export class RuntimeManager {
           canUseMcp: permissions.mcp,
           canUseMemory: permissions.memory,
           ...(onMemoryUsed ? { onMemoryUsed } : {}),
+          ...(onSemanticUsed ? { onSemanticUsed } : {}),
           canCreateReports: permissions.reports,
           canExportData: permissions.export,
           canRunSkillScripts: allowScriptExecution,

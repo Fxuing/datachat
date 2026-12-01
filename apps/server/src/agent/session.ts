@@ -1,4 +1,5 @@
 import path from "node:path";
+import type { RunSemanticContext } from "@datachat/shared";
 import {
   SessionManager,
   createAgentSession,
@@ -39,6 +40,8 @@ export interface CreateConversationSessionInput {
   canUseMemory: boolean;
   /** Receives the memories injected into a turn, for the run's trace. */
   onMemoryUsed?: (items: MemoryUsageItem[]) => void;
+  /** Receives the semantic context injected into a turn, for the run's trace. */
+  onSemanticUsed?: (context: RunSemanticContext) => void;
   canCreateReports: boolean;
   canExportData?: boolean;
   canRunSkillScripts?: boolean;
@@ -123,6 +126,7 @@ export async function createConversationSession(
     canUseMcp: input.canUseMcp,
     canUseMemory: input.canUseMemory,
     ...(input.onMemoryUsed ? { onMemoryUsed: input.onMemoryUsed } : {}),
+    ...(input.onSemanticUsed ? { onSemanticUsed: input.onSemanticUsed } : {}),
     datasourceName,
     datasourceType,
     ...(datasourceTypeLabel ? { datasourceTypeLabel } : {}),

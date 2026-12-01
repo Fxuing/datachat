@@ -608,8 +608,15 @@ export function MessageList({
   const unmatchedResults = rawUnmatchedResults.filter(
     (item) => !codeAnalysisResultIds.has(item.artifactId),
   );
+  const hasSemantic = Boolean(
+    stream.semantic &&
+      (stream.semantic.metrics.length > 0 ||
+        stream.semantic.relations.length > 0 ||
+        stream.semantic.examples.length > 0),
+  );
   const hasTrace =
     stream.thinkingSegments.some((segment) => segment.trim()) ||
+    hasSemantic ||
     stream.memories.length > 0 ||
     stream.tools.length > 0 ||
     stream.sqls.length > 0 ||
@@ -845,6 +852,7 @@ export function MessageList({
                 durationMs={stream.durationMs}
                 usage={stream.usage}
                 memories={stream.memories}
+                semantic={stream.semantic}
                 onCreateReport={onCreateReport}
                 creatingReport={creatingReport}
                 canExport={canExport}
