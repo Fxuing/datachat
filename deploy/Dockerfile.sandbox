@@ -15,8 +15,8 @@ RUN apt-get update \
 
 COPY apps/sandbox/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r ./requirements.txt \
-    && groupadd --system sandbox \
-    && useradd --system --gid sandbox --no-create-home --shell /usr/sbin/nologin sandbox \
+    && groupadd --system --gid 10001 sandbox \
+    && useradd --system --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin sandbox \
     && mkdir -p /run/datachat-sandbox /tmp/jobs \
     && chown -R sandbox:sandbox /run/datachat-sandbox /tmp/jobs
 

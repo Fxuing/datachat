@@ -78,10 +78,10 @@
 
 已发布 `linux/amd64` 与 `linux/arm64` 多架构官方镜像，直接拉取即可运行：
 
-| 镜像源 | Server 镜像 | Web 镜像 |
-| --- | --- | --- |
-| **Docker Hub（默认）** | `fxuing/datachat-server:latest` | `fxuing/datachat-web:latest` |
-| **GitHub Container Registry** | `ghcr.io/fxuing/datachat-server:latest` | `ghcr.io/fxuing/datachat-web:latest` |
+| 镜像源 | Server 镜像 | Web 镜像 | Sandbox 镜像（可选） |
+| --- | --- | --- | --- |
+| **Docker Hub（默认）** | `fxuing/datachat-server:latest` | `fxuing/datachat-web:latest` | `fxuing/datachat-sandbox:latest` |
+| **GitHub Container Registry** | `ghcr.io/fxuing/datachat-server:latest` | `ghcr.io/fxuing/datachat-web:latest` | `ghcr.io/fxuing/datachat-sandbox:latest` |
 
 ```bash
 mkdir datachat && cd datachat
@@ -90,6 +90,9 @@ curl -fsSL https://raw.githubusercontent.com/Fxuing/datachat/main/deploy/env.exa
 
 # 1. 编辑 .env：填写 APP_SECRET（>=32 字符，可用 openssl rand -hex 32 生成）和 ADMIN_PASSWORD（>=8 字符）
 #    如需改用 GHCR，将 IMAGE_PREFIX 改为 ghcr.io/fxuing/
+#    如需开启隔离 Python 代码分析 / 技能脚本沙盒，在 .env 中设置：
+#      COMPOSE_PROFILES=sandbox
+#      CODE_ANALYSIS_ENABLED=true   # 按需可同时设置 SKILL_SCRIPTS_ENABLED=true
 # 2. 启动服务（默认映射 http://localhost:5173）
 docker compose up -d
 ```

@@ -5,7 +5,7 @@ import runpy
 import sys
 
 
-def _apply_rlimits(cpu_sec: int, mem_mb: int, max_fsize: int) -> None:
+def _apply_rlimits(cpu_sec: int, _mem_mb: int, max_fsize: int) -> None:
     try:
         import resource
     except ImportError:
@@ -14,21 +14,23 @@ def _apply_rlimits(cpu_sec: int, mem_mb: int, max_fsize: int) -> None:
     cpu_limit = max(1, cpu_sec)
     resource.setrlimit(resource.RLIMIT_CPU, (cpu_limit, cpu_limit))
     resource.setrlimit(resource.RLIMIT_FSIZE, (max_fsize, max_fsize))
-    resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
 
-    if hasattr(resource, "RLIMIT_NPROC"):
+    # Do not set RLIMIT_NPROC (measured host-wide per UID on Linux, so it collides with
+    # other processes/containers sharing a numeric UID and causes EAGAIN on thread start)
+    # or RLIMIT_AS (caps virtual address space rather than RSS, breaking OpenBLAS/matplotlib
+    # pthread allocations with ENOMEM). Docker cgroups enforce true per-container pids_limit
+    # and physical mem_limit.
+    soft_nofile, hard_nofile = resource.getrlimit(resource.RLIMIT_NOFILE)
+    target_nofile = 256 if hard_nofile < 0 else min(256, hard_nofile)
+    if target_nofile > 0:
         try:
-            resource.setrlimit(resource.RLIMIT_NPROC, (32, 32))
+            resource.setrlimit(
+                resource.RLIMIT_NOFILE,
+                (target_nofile, hard_nofile if hard_nofile >= 0 else target_nofile),
+            )
         except (ValueError, OSError):
-            pass
-
-    if hasattr(resource, "RLIMIT_AS"):
-        # Allow headroom for numpy/OpenBLAS virtual mappings; container mem_limit bounds RSS.
-        as_bytes = max(512, mem_mb * 3) * 1024 * 1024
-        try:
-            resource.setrlimit(resource.RLIMIT_AS, (as_bytes, as_bytes))
-        except (ValueError, OSError):
-            pass
+            if soft_nofile > 0:
+                pass
 
 
 def main() -> int:

@@ -70,6 +70,11 @@ React Query v5 会传第二个参数；只断言一个参数的测试会失败�
 CSRF/cookie 校验比较浏览器 origin；少了 `:9528`（或部署端口）就会拒绝登录。`COOKIE_SECURE` 默认跟随 origin 协议，除非显式覆盖。HTTP + IP 部署直到 `21cc5d5` 修正推导后才恢复登录。
 规则：用真实公开 URL 测试，不要只测 `localhost`；compose/env 示例保持一致。
 
+**容器内不要对子进程设置低 `RLIMIT_NPROC` 或 `RLIMIT_AS`。**
+Linux 内核的 `RLIMIT_NPROC` 按宿主机全局数字 UID 统计，容易与宿主机或其他容器（如系统 UID `999`）撞车；`RLIMIT_AS` 则按虚拟地址空间计数，`numpy`/`OpenBLAS`/`matplotlib` 预留虚拟映射或新建线程时会直接触发 `RuntimeError: can't start new thread`（且 Windows 无 `resource` 模块，本地单测覆盖不到）
+（[runner_exec.py](apps/sandbox/runner_exec.py)、[Dockerfile.sandbox](deploy/Dockerfile.sandbox)）。
+规则：容器环境下进程数与物理内存上限交给 Docker cgroup（`pids_limit`、`mem_limit`），并给容器用户固定高位 UID（如 `10001`），不要在进程内设 `RLIMIT_NPROC` 或收紧 `RLIMIT_AS`。
+
 **对已加载页做过滤，不等于对会话列表做过滤。**
 侧栏只加载 30 行；只过滤这个数组会隐藏用户本应看到的会话。列表 API 现在接收 `q`，仓储用 `instr(lower(...))`，让 `%`/`_` 保持字面量
 （[conversations.ts](apps/server/src/db/repositories/conversations.ts)）。

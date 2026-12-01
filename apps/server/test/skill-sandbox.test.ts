@@ -213,7 +213,12 @@ describe.skipIf(!PYTHON_BIN)("live Python sandbox sidecar (apps/sandbox/server.p
       // 1. Successful data post-processing + env isolation check
       const okResult = await runner.execute({
         scriptCode: `
-import json, os, pathlib
+import json, os, pathlib, threading
+
+thread_seen = []
+t = threading.Thread(target=lambda: thread_seen.append(True))
+t.start()
+t.join()
 
 in_dir = pathlib.Path(os.environ["DC_INPUT_DIR"])
 out_dir = pathlib.Path(os.environ["DC_OUTPUT_DIR"])
@@ -223,7 +228,7 @@ total = sum(r["amount"] for r in rows) * manifest["params"]["factor"]
 leaked_secret = "SECRET_HOST_ENV_TEST" in os.environ or "SANDBOX_TOKEN" in os.environ
 sales_truncated = manifest["inputs"]["sales"]["truncated"]
 
-(out_dir / "summary.json").write_text(json.dumps({"total": total, "leakedSecret": leaked_secret, "salesTruncated": sales_truncated}), encoding="utf-8")
+(out_dir / "summary.json").write_text(json.dumps({"total": total, "leakedSecret": leaked_secret, "salesTruncated": sales_truncated, "threadOk": thread_seen == [True]}), encoding="utf-8")
 (out_dir / "columns.json").write_text(json.dumps([{"name": "region", "type": "string"}, {"name": "adjusted", "type": "number"}]), encoding="utf-8")
 (out_dir / "result.jsonl").write_text("\\n".join(json.dumps({"region": r["region"], "adjusted": r["amount"] * 2}) for r in rows), encoding="utf-8")
 `,
@@ -246,7 +251,12 @@ sales_truncated = manifest["inputs"]["sales"]["truncated"]
       });
 
       expect(okResult.status).toBe("ok");
-      expect(okResult.summary).toEqual({ total: 50, leakedSecret: false, salesTruncated: true });
+      expect(okResult.summary).toEqual({
+        total: 50,
+        leakedSecret: false,
+        salesTruncated: true,
+        threadOk: true,
+      });
       const parsedOut = okResult
         .resultJsonl!.trim()
         .split("\n")
