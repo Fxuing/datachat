@@ -16,6 +16,7 @@ import { BrandMark } from "../components/BrandMark";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
 import { Textarea } from "../components/ui/textarea";
 import { openApiTryRequest } from "../lib/api";
 
@@ -702,21 +703,28 @@ def verify_datachat_webhook(secret: str, timestamp: str, signature: str, raw_bod
             </div>
 
             {discoveredDs.length > 0 ? (
-              <label className="block space-y-1 text-xs">
+              <div className="block space-y-1 text-xs">
                 <span className="font-medium text-inksoft">已发现数据源（点击自动填入 Datasource ID）</span>
-                <select
-                  aria-label="试调数据源选择"
-                  value={datasourceIdInput}
-                  onChange={(e) => setDatasourceIdInput(e.target.value)}
-                  className="w-full max-w-md rounded-md border border-line bg-surface px-2.5 py-1.5 text-sm text-ink"
+                <Select
+                  value={
+                    discoveredDs.some((ds) => ds.id === datasourceIdInput)
+                      ? datasourceIdInput
+                      : undefined
+                  }
+                  onValueChange={setDatasourceIdInput}
                 >
-                  {discoveredDs.map((ds) => (
-                    <option key={ds.id} value={ds.id}>
-                      {ds.name} ({ds.type}) — {ds.id}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  <SelectTrigger aria-label="试调数据源选择" className="h-9 max-w-md text-xs">
+                    <SelectValue placeholder="选择已发现的数据源" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {discoveredDs.map((ds) => (
+                      <SelectItem key={ds.id} value={ds.id}>
+                        {ds.name} ({ds.type}) — {ds.id}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             ) : null}
 
             <div className="space-y-2">

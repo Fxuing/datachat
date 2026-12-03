@@ -85,6 +85,10 @@ Linux 内核的 `RLIMIT_NPROC` 按宿主机全局数字 UID 统计，容易与�
 （[ConversationSidebar.tsx](apps/web/src/components/chat/ConversationSidebar.tsx)）。
 规则：明确 open/empty/querying/closed 状态，并测试 blur、Escape 和清除。
 
+**混用原生表单控件会撕裂视觉并卡住后续扩展。**
+部分页面直接写了原生 `<select>`、`<textarea>` 或 `<input type="date|time">`，导致跨浏览器外观不一致，且无法平滑加上搜索筛选等功能（审计页用户筛选与日期、定时任务弹窗、开放平台管理页均曾出现同类问题）。
+规则：前端一律优先复用 [components/ui](apps/web/src/components/ui) 原语（通用能力先沉淀进 `components/ui/` 再复用），评审时检索裸原生标签，发现即替换。
+
 ## 改动纪律
 
 **一个修复要覆盖所有同类位置。**

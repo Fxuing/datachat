@@ -8,7 +8,8 @@ import {
   AuditDetailDrawer,
 } from "../../components/admin/AuditDetailDrawer";
 import { Button } from "../../components/ui/button";
-import { Input } from "../../components/ui/input";
+import { DatePicker } from "../../components/ui/date-picker";
+import { SearchableSelect } from "../../components/ui/searchable-select";
 import { PageSpinner } from "../../components/ui/spinner";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../components/ui/select";
 import {
@@ -97,8 +98,19 @@ export default function AuditPage() {
     queryFn: () => listAudit(request),
   });
 
-  const users = usersQuery.data?.users ?? [];
+  const users = useMemo(() => usersQuery.data?.users ?? [], [usersQuery.data?.users]);
   const datasources = datasourcesQuery.data?.datasources ?? [];
+  const userOptions = useMemo(
+    () =>
+      users.map((item) => ({
+        value: item.id,
+        label: item.displayName ?? item.username,
+        sublabel:
+          item.displayName && item.displayName !== item.username ? `@${item.username}` : undefined,
+        keywords: [item.username, item.displayName ?? ""],
+      })),
+    [users],
+  );
   const userNames = new Map(users.map((user) => [user.id, user.displayName ?? user.username]));
   const datasourceNames = new Map(datasources.map((datasource) => [datasource.id, datasource.name]));
 
@@ -160,22 +172,16 @@ export default function AuditPage() {
           <div className="mt-5 grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
             <div className="flex flex-col gap-1 text-[11px] text-muted">
               用户
-              <Select
-                value={filters.userId || "all"}
-                onValueChange={(value) => updateFilter("userId", value === "all" ? "" : value)}
-              >
-                <SelectTrigger aria-label="用户" className="h-9 text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">全部用户</SelectItem>
-                  {users.map((item) => (
-                    <SelectItem key={item.id} value={item.id}>
-                      {item.displayName ?? item.username}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <SearchableSelect
+                options={userOptions}
+                value={filters.userId}
+                onChange={(value) => updateFilter("userId", value)}
+                allLabel="全部用户"
+                ariaLabel="用户"
+                searchPlaceholder="按姓名或用户名筛选…"
+                searchAriaLabel="筛选用户"
+                emptyText="没有匹配的用户"
+              />
             </div>
             <div className="flex flex-col gap-1 text-[11px] text-muted">
               数据源
@@ -236,24 +242,26 @@ export default function AuditPage() {
                 </SelectContent>
               </Select>
             </div>
-            <label className="flex flex-col gap-1 text-[11px] text-muted">
+            <div className="flex flex-col gap-1 text-[11px] text-muted">
               开始日期
-              <Input
-                type="date"
-                aria-label="开始日期"
+              <DatePicker
                 value={filters.from}
-                onChange={(event) => updateFilter("from", event.target.value)}
+                onChange={(value) => updateFilter("from", value)}
+                ariaLabel="开始日期"
+                placeholder="选择开始日期"
+                max={filters.to || undefined}
               />
-            </label>
-            <label className="flex flex-col gap-1 text-[11px] text-muted">
+            </div>
+            <div className="flex flex-col gap-1 text-[11px] text-muted">
               结束日期
-              <Input
-                type="date"
-                aria-label="结束日期"
+              <DatePicker
                 value={filters.to}
-                onChange={(event) => updateFilter("to", event.target.value)}
+                onChange={(value) => updateFilter("to", value)}
+                ariaLabel="结束日期"
+                placeholder="选择结束日期"
+                min={filters.from || undefined}
               />
-            </label>
+            </div>
           </div>
 
           {errorMessage ? (

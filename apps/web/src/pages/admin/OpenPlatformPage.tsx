@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BookOpen,
@@ -26,6 +26,8 @@ import { AdminShell } from "../../components/admin/AdminShell";
 import { ConfirmDialog } from "../../components/admin/ConfirmDialog";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
+import { SearchableSelect } from "../../components/ui/searchable-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../components/ui/select";
 import { Textarea } from "../../components/ui/textarea";
 import { PageSpinner } from "../../components/ui/spinner";
 import {
@@ -169,6 +171,20 @@ export default function OpenPlatformPage() {
   const usersQuery = useQuery({ queryKey: queryKeys.adminUsers, queryFn: listAdminUsers });
   const datasourcesQuery = useQuery({ queryKey: queryKeys.datasources, queryFn: listDatasources });
 
+  const users = useMemo(
+    () => (usersQuery.data?.users ?? []).filter((u) => u.status === "active"),
+    [usersQuery.data?.users],
+  );
+  const serviceUserOptions = useMemo(
+    () =>
+      users.map((u) => ({
+        value: u.id,
+        label: u.displayName ? `${u.username}（${u.displayName}）` : u.username,
+        keywords: [u.username, u.displayName ?? ""],
+      })),
+    [users],
+  );
+
   const keysQuery = useQuery({
     queryKey: queryKeys.openAppKeys(keysApp?.id ?? ""),
     queryFn: () => listOpenApiKeys(keysApp!.id),
@@ -297,7 +313,6 @@ export default function OpenPlatformPage() {
 
   const apps = appsQuery.data?.items ?? [];
   const activeApps = apps.filter((a) => a.status === "active");
-  const users = (usersQuery.data?.users ?? []).filter((u) => u.status === "active");
   const datasources = datasourcesQuery.data?.datasources ?? [];
 
   const openCreateSheet = () => {
@@ -590,51 +605,54 @@ export default function OpenPlatformPage() {
               ) : (
                 <>
                   <div className="grid gap-3 sm:grid-cols-2">
-                    <label className="space-y-1 text-xs">
+                    <div className="space-y-1 text-xs">
                       <span className="font-medium text-inksoft">开放应用</span>
-                      <select
-                        aria-label="选择开放应用"
-                        value={selectedPgAppId}
-                        onChange={(e) => setPgAppId(e.target.value)}
-                        className="w-full rounded-md border border-line bg-surface px-2.5 py-1.5 text-sm text-ink"
-                      >
-                        {activeApps.map((app) => (
-                          <option key={app.id} value={app.id}>
-                            {app.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                      <Select value={selectedPgAppId || undefined} onValueChange={setPgAppId}>
+                        <SelectTrigger aria-label="选择开放应用" className="h-9 text-xs">
+                          <SelectValue placeholder="选择开放应用" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {activeApps.map((app) => (
+                            <SelectItem key={app.id} value={app.id}>
+                              {app.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
 
-                    <label className="space-y-1 text-xs">
+                    <div className="space-y-1 text-xs">
                       <span className="font-medium text-inksoft">调用能力</span>
-                      <select
-                        aria-label="选择调用能力"
+                      <Select
                         value={pgAction}
-                        onChange={(e) => setPgAction(e.target.value as "ask" | "report")}
-                        className="w-full rounded-md border border-line bg-surface px-2.5 py-1.5 text-sm text-ink"
+                        onValueChange={(value) => setPgAction(value as "ask" | "report")}
                       >
-                        <option value="ask">结构化问答（Ask API）</option>
-                        <option value="report">模板报告生成（Report API）</option>
-                      </select>
-                    </label>
+                        <SelectTrigger aria-label="选择调用能力" className="h-9 text-xs">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="ask">结构化问答（Ask API）</SelectItem>
+                          <SelectItem value="report">模板报告生成（Report API）</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
                   </div>
 
-                  <label className="block space-y-1 text-xs">
+                  <div className="block space-y-1 text-xs">
                     <span className="font-medium text-inksoft">数据源</span>
-                    <select
-                      aria-label="选择数据源"
-                      value={selectedPgDsId}
-                      onChange={(e) => setPgDatasourceId(e.target.value)}
-                      className="w-full rounded-md border border-line bg-surface px-2.5 py-1.5 text-sm text-ink"
-                    >
-                      {datasources.map((ds) => (
-                        <option key={ds.id} value={ds.id}>
-                          {ds.name} ({ds.type})
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                    <Select value={selectedPgDsId || undefined} onValueChange={setPgDatasourceId}>
+                      <SelectTrigger aria-label="选择数据源" className="h-9 text-xs">
+                        <SelectValue placeholder="选择数据源" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {datasources.map((ds) => (
+                          <SelectItem key={ds.id} value={ds.id}>
+                            {ds.name} ({ds.type})
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
 
                   {pgAction === "report" ? (
                     <div className="space-y-2">
@@ -802,42 +820,55 @@ export default function OpenPlatformPage() {
         {activeTab === "audit" ? (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-2">
-              <select
-                aria-label="按应用筛选审计"
-                value={auditAppId}
-                onChange={(e) => setAuditAppId(e.target.value)}
-                className="rounded-md border border-line bg-surface px-2.5 py-1.5 text-sm text-ink"
+              <Select
+                value={auditAppId || "__all__"}
+                onValueChange={(value) => setAuditAppId(value === "__all__" ? "" : value)}
               >
-                <option value="">全部应用</option>
-                {apps.map((app) => (
-                  <option key={app.id} value={app.id}>
-                    {app.name}
-                  </option>
-                ))}
-              </select>
-              <select
-                aria-label="按状态筛选审计"
-                value={auditStatus}
-                onChange={(e) =>
-                  setAuditStatus(e.target.value as "" | "ok" | "error" | "rejected" | "rate_limited")
+                <SelectTrigger aria-label="按应用筛选审计" className="h-9 w-44 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__all__">全部应用</SelectItem>
+                  {apps.map((app) => (
+                    <SelectItem key={app.id} value={app.id}>
+                      {app.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Select
+                value={auditStatus || "__all__"}
+                onValueChange={(value) =>
+                  setAuditStatus(
+                    value === "__all__"
+                      ? ""
+                      : (value as "ok" | "error" | "rejected" | "rate_limited"),
+                  )
                 }
-                className="rounded-md border border-line bg-surface px-2.5 py-1.5 text-sm text-ink"
               >
-                <option value="">全部状态</option>
-                <option value="ok">成功</option>
-                <option value="rejected">权限拒绝</option>
-                <option value="rate_limited">触发限流</option>
-                <option value="error">执行失败</option>
-              </select>
-              <select
-                aria-label="统计时间范围"
-                value={auditDays}
-                onChange={(e) => setAuditDays(Number(e.target.value))}
-                className="rounded-md border border-line bg-surface px-2.5 py-1.5 text-sm text-ink"
+                <SelectTrigger aria-label="按状态筛选审计" className="h-9 w-36 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__all__">全部状态</SelectItem>
+                  <SelectItem value="ok">成功</SelectItem>
+                  <SelectItem value="rejected">权限拒绝</SelectItem>
+                  <SelectItem value="rate_limited">触发限流</SelectItem>
+                  <SelectItem value="error">执行失败</SelectItem>
+                </SelectContent>
+              </Select>
+              <Select
+                value={String(auditDays)}
+                onValueChange={(value) => setAuditDays(Number(value))}
               >
-                <option value={7}>最近 7 天</option>
-                <option value={30}>最近 30 天</option>
-              </select>
+                <SelectTrigger aria-label="统计时间范围" className="h-9 w-36 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="7">最近 7 天</SelectItem>
+                  <SelectItem value="30">最近 30 天</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
 
             {auditQuery.data ? (
@@ -931,19 +962,22 @@ export default function OpenPlatformPage() {
         {activeTab === "webhooks" ? (
           <div className="space-y-3">
             <div className="flex items-center gap-2">
-              <select
-                aria-label="按应用筛选 Webhook"
-                value={webhookAppId}
-                onChange={(e) => setWebhookAppId(e.target.value)}
-                className="rounded-md border border-line bg-surface px-2.5 py-1.5 text-sm text-ink"
+              <Select
+                value={webhookAppId || "__all__"}
+                onValueChange={(value) => setWebhookAppId(value === "__all__" ? "" : value)}
               >
-                <option value="">全部应用</option>
-                {apps.map((app) => (
-                  <option key={app.id} value={app.id}>
-                    {app.name}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger aria-label="按应用筛选 Webhook" className="h-9 w-44 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__all__">全部应用</SelectItem>
+                  {apps.map((app) => (
+                    <SelectItem key={app.id} value={app.id}>
+                      {app.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
 
             <div className="overflow-x-auto rounded-xl border border-line bg-surface">
@@ -1045,35 +1079,37 @@ export default function OpenPlatformPage() {
             </label>
 
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block space-y-1 text-xs">
+              <div className="block space-y-1 text-xs">
                 <span className="font-medium text-inksoft">绑定服务账号</span>
-                <select
-                  aria-label="绑定服务账号"
+                <SearchableSelect
+                  options={serviceUserOptions}
                   value={form.serviceUserId}
-                  onChange={(e) => setForm({ ...form, serviceUserId: e.target.value })}
-                  className="w-full rounded-md border border-line bg-surface px-2.5 py-1.5 text-sm text-ink"
-                >
-                  {users.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.username}
-                      {u.displayName ? `（${u.displayName}）` : ""}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  onChange={(value) => setForm({ ...form, serviceUserId: value })}
+                  ariaLabel="绑定服务账号"
+                  placeholder="选择服务账号"
+                  searchPlaceholder="按用户名或姓名筛选…"
+                  searchAriaLabel="筛选服务账号"
+                  emptyText="没有匹配的用户"
+                />
+              </div>
 
-              <label className="block space-y-1 text-xs">
+              <div className="block space-y-1 text-xs">
                 <span className="font-medium text-inksoft">状态</span>
-                <select
-                  aria-label="应用状态"
+                <Select
                   value={form.status}
-                  onChange={(e) => setForm({ ...form, status: e.target.value as "active" | "disabled" })}
-                  className="w-full rounded-md border border-line bg-surface px-2.5 py-1.5 text-sm text-ink"
+                  onValueChange={(value) =>
+                    setForm({ ...form, status: value as "active" | "disabled" })
+                  }
                 >
-                  <option value="active">启用</option>
-                  <option value="disabled">停用</option>
-                </select>
-              </label>
+                  <SelectTrigger aria-label="应用状态" className="h-9 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="active">启用</SelectItem>
+                    <SelectItem value="disabled">停用</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
 
             <div className="space-y-1.5">

@@ -13,6 +13,9 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
+import { Textarea } from "../ui/textarea";
+import { TimePicker } from "../ui/time-picker";
 
 type Frequency = "daily" | "weekly" | "monthly" | "custom";
 
@@ -126,25 +129,26 @@ export function TaskDialog({
             <Input value={name} maxLength={100} onChange={(event) => setName(event.target.value)} />
           </label>
 
-          <label className="block">
+          <div className="block">
             <span className="mb-1 block text-[12px] font-medium text-ink">数据源</span>
-            <select
-              className="h-9 w-full rounded-lg border border-line bg-surface px-2 text-[13px] text-ink"
-              value={datasourceId}
-              onChange={(event) => setDatasourceId(event.target.value)}
-            >
-              {datasources.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name} · {item.type}
-                </option>
-              ))}
-            </select>
-          </label>
+            <Select value={datasourceId || undefined} onValueChange={setDatasourceId}>
+              <SelectTrigger aria-label="数据源" className="h-9 text-[13px]">
+                <SelectValue placeholder="请选择数据源" />
+              </SelectTrigger>
+              <SelectContent>
+                {datasources.map((item) => (
+                  <SelectItem key={item.id} value={item.id}>
+                    {item.name} · {item.type}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
 
           <label className="block">
             <span className="mb-1 block text-[12px] font-medium text-ink">问题</span>
-            <textarea
-              className="min-h-20 w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-[13px] text-ink outline-none focus:border-brand"
+            <Textarea
+              className="min-h-20 resize-y text-[13px]"
               value={prompt}
               maxLength={1000}
               onChange={(event) => setPrompt(event.target.value)}
@@ -153,19 +157,23 @@ export function TaskDialog({
           </label>
 
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block">
+            <div className="block">
               <span className="mb-1 block text-[12px] font-medium text-ink">频率</span>
-              <select
-                className="h-9 w-full rounded-lg border border-line bg-surface px-2 text-[13px] text-ink"
+              <Select
                 value={frequency}
-                onChange={(event) => setFrequency(event.target.value as Frequency)}
+                onValueChange={(value) => setFrequency(value as Frequency)}
               >
-                <option value="daily">每天</option>
-                <option value="weekly">每周一</option>
-                <option value="monthly">每月 1 日</option>
-                <option value="custom">自定义 cron</option>
-              </select>
-            </label>
+                <SelectTrigger aria-label="频率" className="h-9 text-[13px]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="daily">每天</SelectItem>
+                  <SelectItem value="weekly">每周一</SelectItem>
+                  <SelectItem value="monthly">每月 1 日</SelectItem>
+                  <SelectItem value="custom">自定义 cron</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
             {frequency === "custom" ? (
               <label className="block">
                 <span className="mb-1 block text-[12px] font-medium text-ink">cron</span>
@@ -176,10 +184,10 @@ export function TaskDialog({
                 />
               </label>
             ) : (
-              <label className="block">
+              <div className="block">
                 <span className="mb-1 block text-[12px] font-medium text-ink">时间</span>
-                <Input type="time" value={time} onChange={(event) => setTime(event.target.value)} />
-              </label>
+                <TimePicker ariaLabel="时间" value={time} onChange={setTime} />
+              </div>
             )}
           </div>
 
@@ -188,21 +196,25 @@ export function TaskDialog({
               <span className="mb-1 block text-[12px] font-medium text-ink">时区</span>
               <Input value={timezone} onChange={(event) => setTimezone(event.target.value)} />
             </label>
-            <label className="block">
+            <div className="block">
               <span className="mb-1 block text-[12px] font-medium text-ink">模型</span>
-              <select
-                className="h-9 w-full rounded-lg border border-line bg-surface px-2 text-[13px] text-ink"
-                value={modelId}
-                onChange={(event) => setModelId(event.target.value)}
+              <Select
+                value={modelId || "__default__"}
+                onValueChange={(value) => setModelId(value === "__default__" ? "" : value)}
               >
-                <option value="">跟随系统默认</option>
-                {(modelsQuery.data?.models ?? []).map((model) => (
-                  <option key={model.id} value={model.id}>
-                    {model.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+                <SelectTrigger aria-label="模型" className="h-9 text-[13px]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__default__">跟随系统默认</SelectItem>
+                  {(modelsQuery.data?.models ?? []).map((model) => (
+                    <SelectItem key={model.id} value={model.id}>
+                      {model.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
 
           {localError || error ? (

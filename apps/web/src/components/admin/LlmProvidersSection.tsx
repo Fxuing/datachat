@@ -491,12 +491,12 @@ function ProviderEditor({
                       {selected ? (
                         <label className="flex shrink-0 items-center gap-1 text-[10px] text-muted">
                           上下文
-                          <input
+                          <Input
                             type="number"
                             min={1}
                             step={1}
                             aria-label={`${model.name} 上下文大小（千 tokens）`}
-                            className="h-6 w-14 rounded border border-line bg-canvas px-1 text-right text-[11px] text-ink"
+                            className="h-6 w-14 rounded bg-canvas px-1 text-right text-[11px] shadow-none"
                             value={Math.max(1, Math.round(selected.contextWindow / 1000))}
                             onChange={(event) => {
                               const value = Number(event.target.value);

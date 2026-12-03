@@ -8,6 +8,7 @@ import { queryKeys } from "../lib/query";
 import { formatDateTime } from "../lib/utils";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
+import { Input } from "./ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { useToast } from "./ui/toast";
 
@@ -157,10 +158,10 @@ export function ShareDialog({ target, onClose }: ShareDialogProps) {
         ) : (
           <div className="mt-4 space-y-3">
             <div className="flex items-center gap-2">
-              <input
+              <Input
                 readOnly
                 aria-label="分享链接"
-                className="h-9 min-w-0 flex-1 rounded-md border border-linestrong bg-subtle px-2 text-xs text-inksoft"
+                className="h-9 min-w-0 flex-1 rounded-md border-linestrong bg-subtle px-2 text-xs text-inksoft shadow-none"
                 value={shareUrl ?? created.url}
                 onFocus={(event) => event.currentTarget.select()}
               />

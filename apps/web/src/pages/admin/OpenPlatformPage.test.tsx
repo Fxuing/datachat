@@ -233,8 +233,15 @@ describe("OpenPlatformPage", () => {
     // Close drawer via Escape
     await user.keyboard("{Escape}");
 
+    // Open Edit App sheet and verify searchable service account combobox and no native select controls
+    await user.click(screen.getByRole("button", { name: "编辑应用 经营驾驶舱" }));
+    expect(await screen.findByRole("combobox", { name: "绑定服务账号" })).toBeInTheDocument();
+    expect(document.querySelectorAll("select")).toHaveLength(0);
+    await user.keyboard("{Escape}");
+
     // Switch to Playground tab and run debug query
     await user.click(screen.getByRole("tab", { name: "在线调试台" }));
+    expect(document.querySelectorAll("select")).toHaveLength(0);
     await user.type(screen.getByPlaceholderText(/统计近 30 天/), "查询华东销售额");
     await user.click(screen.getByRole("button", { name: /运行调试/ }));
     expect(await screen.findByText("华东销售额为 12,500 元。")).toBeInTheDocument();
@@ -242,11 +249,13 @@ describe("OpenPlatformPage", () => {
 
     // Switch to Audit tab
     await user.click(screen.getByRole("tab", { name: "调用审计与用量" }));
+    expect(document.querySelectorAll("select")).toHaveLength(0);
     expect(await screen.findByText("POST /api/open/v1/ask")).toBeInTheDocument();
     expect(screen.getByText("12")).toBeInTheDocument();
 
     // Switch to Webhooks tab and trigger replay
     await user.click(screen.getByRole("tab", { name: "Webhook 投递" }));
+    expect(document.querySelectorAll("select")).toHaveLength(0);
     expect(await screen.findByText("report.completed")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /重放/ }));
     await waitFor(() => {

@@ -115,8 +115,15 @@ describe("ScheduledTasksPage", () => {
 
     await user.click(screen.getByRole("button", { name: "新建任务" }));
     const dialog = await screen.findByRole("dialog");
+    expect(dialog.querySelectorAll("select")).toHaveLength(0);
+    expect(dialog.querySelectorAll('input[type="time"]')).toHaveLength(0);
+
     await user.type(within(dialog).getByLabelText("名称"), "每周汇总");
     await user.type(within(dialog).getByLabelText("问题"), "统计上周的销售额");
+    await user.click(within(dialog).getByRole("button", { name: "时间" }));
+    await user.click(await screen.findByRole("button", { name: "10 时" }));
+    await user.click(screen.getByRole("button", { name: "30 分" }));
+    await user.click(screen.getByRole("button", { name: "确定" }));
     await user.click(within(dialog).getByRole("button", { name: "保存" }));
 
     await waitFor(() =>
@@ -125,7 +132,7 @@ describe("ScheduledTasksPage", () => {
           name: "每周汇总",
           prompt: "统计上周的销售额",
           datasourceId: "ds-1",
-          cronExpression: "0 9 * * *",
+          cronExpression: "30 10 * * *",
           timezone: browserTimezone,
         }),
       ),

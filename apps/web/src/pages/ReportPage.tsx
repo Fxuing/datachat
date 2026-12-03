@@ -28,6 +28,7 @@ import { mermaidSourceOf } from "../components/markdown/mermaid-source";
 import { PageSpinner } from "../components/ui/spinner";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
+import { Textarea } from "../components/ui/textarea";
 import {
   ApiError,
   deleteReport,
@@ -583,11 +584,11 @@ export default function ReportPage() {
                   保留 <code>{"[[artifact:<id>]]"}</code> 即可内嵌原图表与数据表 · {draftMarkdown.length.toLocaleString()} / {REPORT_MAX_MARKDOWN_LENGTH.toLocaleString()}
                 </span>
               </div>
-              <textarea
+              <Textarea
                 id="report-markdown-input"
                 value={draftMarkdown}
                 onChange={(event) => setDraftMarkdown(event.target.value)}
-                className="min-h-64 flex-1 resize-none rounded-lg border border-line bg-canvas p-3 font-mono text-xs leading-relaxed text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                className="min-h-64 flex-1 bg-canvas p-3 font-mono text-xs leading-relaxed shadow-none focus-visible:ring-ring/50"
                 placeholder="编辑报告 Markdown 正文…"
               />
             </div>

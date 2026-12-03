@@ -209,4 +209,86 @@ describe("AuditPage", () => {
     expect(alert.textContent).toContain("审计服务不可用");
     expect(screen.getByRole("button", { name: "重试" })).toBeDefined();
   });
+
+  it("filters users via the searchable combobox", async () => {
+    const { auditUrls } = stubApi();
+    const user = userEvent.setup();
+    renderPage();
+
+    const table = await screen.findByRole("table");
+    await within(table).findByText("爱丽丝");
+
+    await user.click(screen.getByRole("combobox", { name: "用户" }));
+    const searchInput = await screen.findByLabelText("筛选用户");
+    await user.type(searchInput, "alice");
+
+    const listbox = screen.getByRole("listbox");
+    expect(within(listbox).getByText("爱丽丝")).toBeInTheDocument();
+    expect(within(listbox).getByText("@alice")).toBeInTheDocument();
+    expect(within(listbox).queryByText("管理员")).not.toBeInTheDocument();
+
+    await user.click(within(listbox).getByRole("option", { name: /爱丽丝/ }));
+    await waitFor(() => {
+      expect(auditUrls.at(-1)).toBe("/api/admin/audit?userId=u-alice&limit=50&offset=0");
+    });
+
+    await user.click(screen.getByRole("combobox", { name: "用户" }));
+    const searchInputAgain = await screen.findByLabelText("筛选用户");
+    await user.type(searchInputAgain, "zzz");
+    expect(screen.getByText("没有匹配的用户")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "清除搜索" }));
+    expect(within(screen.getByRole("listbox")).getByText("全部用户")).toBeInTheDocument();
+
+    await user.click(within(screen.getByRole("listbox")).getByRole("option", { name: "全部用户" }));
+    await waitFor(() => {
+      expect(auditUrls.at(-1)).toBe("/api/admin/audit?limit=50&offset=0");
+    });
+  });
+
+  it("uses custom DatePicker popovers instead of native date inputs", async () => {
+    const { auditUrls } = stubApi();
+    const user = userEvent.setup();
+    renderPage();
+
+    const table = await screen.findByRole("table");
+    await within(table).findByText("爱丽丝");
+
+    expect(document.querySelectorAll('input[type="date"]')).toHaveLength(0);
+
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const year = now.getFullYear();
+    const month = now.getMonth();
+    const ymPrefix = `${year}-${pad(month + 1)}`;
+    const todayStart = new Date(year, month, now.getDate(), 0, 0, 0, 0).getTime();
+    const day15Start = new Date(year, month, 15, 0, 0, 0, 0).getTime();
+    const day20End = new Date(year, month, 20, 23, 59, 59, 999).getTime();
+
+    await user.click(screen.getByRole("button", { name: "开始日期" }));
+    await user.click(await screen.findByRole("button", { name: "今天" }));
+    await waitFor(() => {
+      expect(auditUrls.at(-1)).toBe(`/api/admin/audit?from=${todayStart}&limit=50&offset=0`);
+    });
+
+    await user.click(screen.getByRole("button", { name: "清除开始日期" }));
+    await waitFor(() => {
+      expect(auditUrls.at(-1)).toBe("/api/admin/audit?limit=50&offset=0");
+    });
+
+    await user.click(screen.getByRole("button", { name: "开始日期" }));
+    await user.click(await screen.findByRole("button", { name: `${ymPrefix}-15` }));
+    await waitFor(() => {
+      expect(auditUrls.at(-1)).toBe(`/api/admin/audit?from=${day15Start}&limit=50&offset=0`);
+    });
+
+    await user.click(screen.getByRole("button", { name: "结束日期" }));
+    expect(await screen.findByRole("button", { name: `${ymPrefix}-14` })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: `${ymPrefix}-20` }));
+    await waitFor(() => {
+      expect(auditUrls.at(-1)).toBe(
+        `/api/admin/audit?from=${day15Start}&to=${day20End}&limit=50&offset=0`,
+      );
+    });
+  });
 });

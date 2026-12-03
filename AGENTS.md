@@ -12,7 +12,7 @@ commit 里更新对应的参考文档。描述可观察的前后行为，不要�
 
 ## 代码规范
 
-编写和评审改动时遵循 [docs/code-standards.md](docs/code-standards.md)。
+编写和评审改动时遵循 [docs/code-standards.md](docs/code-standards.md)。前端表单、下拉、日期/时间选择、弹窗和提示必须优先复用 `apps/web/src/components/ui/` 组件库原语，禁止新增裸原生控件或重复造轮子。
 
 ## 教训
 

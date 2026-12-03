@@ -5,6 +5,7 @@ import ReactMarkdown from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import remarkGfm from "remark-gfm";
 import { Button } from "../ui/button";
+import { Textarea } from "../ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import {
   getArtifact,
@@ -131,7 +132,7 @@ export function UserBubble({
               技能 · {skill}
             </span>
           ) : null}
-          <textarea
+          <Textarea
             aria-label="编辑提问内容"
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
@@ -147,7 +148,7 @@ export function UserBubble({
             }}
             rows={Math.min(Math.max(draft.split("\n").length, 2), 8)}
             autoFocus
-            className="w-full resize-y rounded-md border border-line bg-canvas px-2.5 py-2 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            className="resize-y rounded-md bg-canvas px-2.5 py-2 shadow-none focus-visible:ring-ring/50"
           />
           <div className="mt-2 flex items-center justify-end gap-1.5">
             <Button
