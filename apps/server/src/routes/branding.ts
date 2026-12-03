@@ -8,6 +8,11 @@ export const DEFAULT_BRAND_TITLE = "DataChat";
 export const DEFAULT_BRAND_SUBTITLE = "数据工作台";
 export const DEFAULT_BRAND_ICON = "/logo.svg";
 export const DEFAULT_BRAND_FAVICON = "/favicon.svg";
+export const DEFAULT_WATERMARK_OPACITY = 0.08;
+export const DEFAULT_WATERMARK_FONT_SIZE = 14;
+export const DEFAULT_WATERMARK_ANGLE = -24;
+export const DEFAULT_WATERMARK_GAP_X = 220;
+export const DEFAULT_WATERMARK_GAP_Y = 150;
 
 const MAX_BRAND_ICON_BYTES = 5 * 1024 * 1024;
 
@@ -122,6 +127,17 @@ export async function brandingRoutes(
 ): Promise<void> {
   const title = opts.config.appTitle?.trim() || DEFAULT_BRAND_TITLE;
   const subtitle = opts.config.appSubtitle?.trim() || DEFAULT_BRAND_SUBTITLE;
+  const watermark = {
+    enabled: opts.config.watermarkEnabled ?? false,
+    text: opts.config.watermarkText?.trim() || title,
+    showUser: opts.config.watermarkShowUser ?? true,
+    showTime: opts.config.watermarkShowTime ?? false,
+    opacity: opts.config.watermarkOpacity ?? DEFAULT_WATERMARK_OPACITY,
+    fontSize: opts.config.watermarkFontSize ?? DEFAULT_WATERMARK_FONT_SIZE,
+    angle: opts.config.watermarkAngle ?? DEFAULT_WATERMARK_ANGLE,
+    gapX: opts.config.watermarkGapX ?? DEFAULT_WATERMARK_GAP_X,
+    gapY: opts.config.watermarkGapY ?? DEFAULT_WATERMARK_GAP_Y,
+  };
 
   const resolveCurrent = () => {
     const icon = resolveBrandAsset(
@@ -148,6 +164,7 @@ export async function brandingRoutes(
       subtitle,
       iconUrl: icon.url,
       faviconUrl: favicon.url,
+      watermark,
     };
   });
 

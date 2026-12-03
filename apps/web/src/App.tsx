@@ -14,6 +14,7 @@ import LoginPage from "./pages/LoginPage";
 import { PageSpinner } from "./components/ui/spinner";
 import { ToastProvider } from "./components/ui/toast";
 import { BrandingProvider } from "./components/BrandingProvider";
+import { WatermarkOverlay } from "./components/WatermarkOverlay";
 
 const ChatPage = lazy(() => import("./pages/ChatPage"));
 const ReportsPage = lazy(() => import("./pages/ReportsPage"));
@@ -261,6 +262,7 @@ export default function App() {
     <BrandingProvider>
       <QueryClientProvider client={queryClient}>
         <ToastProvider>
+          <WatermarkOverlay />
           <BrowserRouter>
             <AppRoutes />
           </BrowserRouter>

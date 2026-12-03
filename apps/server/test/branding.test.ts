@@ -51,6 +51,17 @@ describe("public branding routes", () => {
       subtitle: "数据工作台",
       iconUrl: "/logo.svg",
       faviconUrl: "/favicon.svg",
+      watermark: {
+        enabled: false,
+        text: "DataChat",
+        showUser: true,
+        showTime: false,
+        opacity: 0.08,
+        fontSize: 14,
+        angle: -24,
+        gapX: 220,
+        gapY: 150,
+      },
     });
 
     const iconRes = await app.inject({ method: "GET", url: "/api/public/branding/icon" });
@@ -71,6 +82,17 @@ describe("public branding routes", () => {
       subtitle: "企业级智能分析",
       iconUrl: "https://cdn.example.com/brand/logo.png",
       faviconUrl: "https://cdn.example.com/brand/logo.png",
+      watermark: {
+        enabled: false,
+        text: "星云问数",
+        showUser: true,
+        showTime: false,
+        opacity: 0.08,
+        fontSize: 14,
+        angle: -24,
+        gapX: 220,
+        gapY: 150,
+      },
     });
 
     const { app: app2 } = await makeApp({
@@ -83,6 +105,52 @@ describe("public branding routes", () => {
       subtitle: "数据工作台",
       iconUrl: "/custom/logo.webp",
       faviconUrl: "/custom/fav.ico",
+      watermark: {
+        enabled: false,
+        text: "DataChat",
+        showUser: true,
+        showTime: false,
+        opacity: 0.08,
+        fontSize: 14,
+        angle: -24,
+        gapX: 220,
+        gapY: 150,
+      },
+    });
+  });
+
+  it("exposes custom watermark settings without leaking secrets or user info", async () => {
+    const { app } = await makeApp({
+      APP_TITLE: "星云问数",
+      WATERMARK_ENABLED: "true",
+      WATERMARK_TEXT: "内部机密\\n严禁外传",
+      WATERMARK_SHOW_USER: "false",
+      WATERMARK_SHOW_TIME: "true",
+      WATERMARK_OPACITY: "0.12",
+      WATERMARK_FONT_SIZE: "16",
+      WATERMARK_ANGLE: "-30",
+      WATERMARK_GAP_X: "260",
+      WATERMARK_GAP_Y: "180",
+    });
+
+    const res = await app.inject({ method: "GET", url: "/api/public/branding" });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({
+      title: "星云问数",
+      subtitle: "数据工作台",
+      iconUrl: "/logo.svg",
+      faviconUrl: "/favicon.svg",
+      watermark: {
+        enabled: true,
+        text: "内部机密\\n严禁外传",
+        showUser: false,
+        showTime: true,
+        opacity: 0.12,
+        fontSize: 16,
+        angle: -30,
+        gapX: 260,
+        gapY: 180,
+      },
     });
   });
 
@@ -147,6 +215,17 @@ describe("public branding routes", () => {
       subtitle: "数据工作台",
       iconUrl: "/logo.svg",
       faviconUrl: "/favicon.svg",
+      watermark: {
+        enabled: false,
+        text: "DataChat",
+        showUser: true,
+        showTime: false,
+        opacity: 0.08,
+        fontSize: 14,
+        angle: -24,
+        gapX: 220,
+        gapY: 150,
+      },
     });
 
     const iconRes = await app.inject({ method: "GET", url: "/api/public/branding/icon" });

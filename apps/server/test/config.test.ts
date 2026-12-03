@@ -112,4 +112,62 @@ describe("loadConfig", () => {
     });
     expect(config.dbPath).toBe(path.join(config.dataDir, "datachat.db"));
   });
+
+  it("applies watermark defaults, overrides, and rejects out-of-range values", () => {
+    const defaults = loadConfig({ APP_SECRET: validSecret });
+    expect(defaults).toMatchObject({
+      watermarkEnabled: false,
+      watermarkText: undefined,
+      watermarkShowUser: true,
+      watermarkShowTime: false,
+      watermarkOpacity: 0.08,
+      watermarkFontSize: 14,
+      watermarkAngle: -24,
+      watermarkGapX: 220,
+      watermarkGapY: 150,
+    });
+
+    const custom = loadConfig({
+      APP_SECRET: validSecret,
+      WATERMARK_ENABLED: "1",
+      WATERMARK_TEXT: "  机密数据\\n请勿外传  ",
+      WATERMARK_SHOW_USER: "0",
+      WATERMARK_SHOW_TIME: "true",
+      WATERMARK_OPACITY: "0.15",
+      WATERMARK_FONT_SIZE: "18",
+      WATERMARK_ANGLE: "-30",
+      WATERMARK_GAP_X: "280",
+      WATERMARK_GAP_Y: "180",
+    });
+    expect(custom).toMatchObject({
+      watermarkEnabled: true,
+      watermarkText: "机密数据\\n请勿外传",
+      watermarkShowUser: false,
+      watermarkShowTime: true,
+      watermarkOpacity: 0.15,
+      watermarkFontSize: 18,
+      watermarkAngle: -30,
+      watermarkGapX: 280,
+      watermarkGapY: 180,
+    });
+
+    expect(() => loadConfig({ APP_SECRET: validSecret, WATERMARK_OPACITY: "0.9" })).toThrow(
+      /WATERMARK_OPACITY/,
+    );
+    expect(() => loadConfig({ APP_SECRET: validSecret, WATERMARK_FONT_SIZE: "6" })).toThrow(
+      /WATERMARK_FONT_SIZE/,
+    );
+    expect(() => loadConfig({ APP_SECRET: validSecret, WATERMARK_ANGLE: "120" })).toThrow(
+      /WATERMARK_ANGLE/,
+    );
+    expect(() => loadConfig({ APP_SECRET: validSecret, WATERMARK_GAP_X: "40" })).toThrow(
+      /WATERMARK_GAP_X/,
+    );
+    expect(() => loadConfig({ APP_SECRET: validSecret, WATERMARK_GAP_Y: "700" })).toThrow(
+      /WATERMARK_GAP_Y/,
+    );
+    expect(() =>
+      loadConfig({ APP_SECRET: validSecret, WATERMARK_TEXT: "x".repeat(121) }),
+    ).toThrow(/WATERMARK_TEXT/);
+  });
 });

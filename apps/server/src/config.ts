@@ -157,6 +157,49 @@ const envSchema = z
     APP_SUBTITLE: z.preprocess(emptyToUndefined, z.string().trim().min(1).max(120).optional()),
     APP_ICON: z.preprocess(emptyToUndefined, z.string().trim().min(1).max(500).optional()),
     APP_FAVICON: z.preprocess(emptyToUndefined, z.string().trim().min(1).max(500).optional()),
+    /** Optional global page watermark settings (runtime env). */
+    WATERMARK_ENABLED: z.preprocess(
+      emptyToUndefined,
+      z
+        .enum(["true", "false", "1", "0"])
+        .default("false")
+        .transform((value) => value === "true" || value === "1"),
+    ),
+    WATERMARK_TEXT: z.preprocess(emptyToUndefined, z.string().trim().min(1).max(120).optional()),
+    WATERMARK_SHOW_USER: z.preprocess(
+      emptyToUndefined,
+      z
+        .enum(["true", "false", "1", "0"])
+        .default("true")
+        .transform((value) => value === "true" || value === "1"),
+    ),
+    WATERMARK_SHOW_TIME: z.preprocess(
+      emptyToUndefined,
+      z
+        .enum(["true", "false", "1", "0"])
+        .default("false")
+        .transform((value) => value === "true" || value === "1"),
+    ),
+    WATERMARK_OPACITY: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().min(0.02).max(0.5).default(0.08),
+    ),
+    WATERMARK_FONT_SIZE: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().int().min(10).max(48).default(14),
+    ),
+    WATERMARK_ANGLE: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().int().min(-90).max(90).default(-24),
+    ),
+    WATERMARK_GAP_X: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().int().min(80).max(600).default(220),
+    ),
+    WATERMARK_GAP_Y: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().int().min(60).max(600).default(150),
+    ),
   })
   .superRefine((env, ctx) => {
     if (PLACEHOLDER_SECRETS.has(env.APP_SECRET.trim())) {
@@ -232,6 +275,16 @@ export interface AppConfig {
   appIcon?: string;
   /** Optional custom favicon URL, web path, or local file path (defaults to appIcon or "/favicon.svg"). */
   appFavicon?: string;
+  /** Optional global page watermark settings (default disabled). */
+  watermarkEnabled?: boolean;
+  watermarkText?: string;
+  watermarkShowUser?: boolean;
+  watermarkShowTime?: boolean;
+  watermarkOpacity?: number;
+  watermarkFontSize?: number;
+  watermarkAngle?: number;
+  watermarkGapX?: number;
+  watermarkGapY?: number;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -300,5 +353,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     appSubtitle: parsed.APP_SUBTITLE,
     appIcon: parsed.APP_ICON,
     appFavicon: parsed.APP_FAVICON,
+    watermarkEnabled: parsed.WATERMARK_ENABLED,
+    watermarkText: parsed.WATERMARK_TEXT,
+    watermarkShowUser: parsed.WATERMARK_SHOW_USER,
+    watermarkShowTime: parsed.WATERMARK_SHOW_TIME,
+    watermarkOpacity: parsed.WATERMARK_OPACITY,
+    watermarkFontSize: parsed.WATERMARK_FONT_SIZE,
+    watermarkAngle: parsed.WATERMARK_ANGLE,
+    watermarkGapX: parsed.WATERMARK_GAP_X,
+    watermarkGapY: parsed.WATERMARK_GAP_Y,
   };
 }

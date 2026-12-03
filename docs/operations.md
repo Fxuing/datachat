@@ -35,6 +35,15 @@
 | `APP_SUBTITLE` | 否 | 自定义侧边栏副标题（留空默认 `数据工作台`） |
 | `APP_ICON` | 否 | 自定义品牌图标，支持 `http(s)://` URL、站点相对路径（如 `/custom/logo.svg`）或服务端容器/本地图片文件路径（如 `/data/branding/logo.png`，支持 `.svg`/`.png`/`.jpg`/`.webp`/`.ico`/`.gif`，≤ 5 MB）；留空默认 `/logo.svg` |
 | `APP_FAVICON` | 否 | 自定义浏览器标签页图标，规则同 `APP_ICON`；留空时若已配 `APP_ICON` 则自动复用，均未配时默认 `/favicon.svg` |
+| `WATERMARK_ENABLED` | 否 | 是否启用全局页面水印（`true`/`false`/`1`/`0`），默认 `false`，运行时生效 |
+| `WATERMARK_TEXT` | 否 | 水印主文案（1–120 字符，支持 `\n` 分行，最多 3 行）；留空时默认复用 `APP_TITLE`（默认 `DataChat`） |
+| `WATERMARK_SHOW_USER` | 否 | 水印是否附带当前登录用户信息（`显示名 (用户名)`），默认 `true`（未登录页面不显示） |
+| `WATERMARK_SHOW_TIME` | 否 | 水印是否附带本地日期（`YYYY-MM-DD`），默认 `false` |
+| `WATERMARK_OPACITY` | 否 | 水印透明度（`0.02`–`0.5`），默认 `0.08` |
+| `WATERMARK_FONT_SIZE` | 否 | 水印主文字号（整数 `10`–`48` px），默认 `14` |
+| `WATERMARK_ANGLE` | 否 | 水印旋转角度（整数 `-90`–`90` 度），默认 `-24` |
+| `WATERMARK_GAP_X` | 否 | 水印水平平铺间距（整数 `80`–`600` px），默认 `220` |
+| `WATERMARK_GAP_Y` | 否 | 水印垂直平铺间距（整数 `60`–`600` px），默认 `150` |
 | `BILI_NATIVE_PI` | 否 | 设为 `0` 可关闭内置 `billion-context` 上下文压缩插件 |
 | `COMPOSE_PROFILES` | 否 | 设为 `sandbox` 时，执行 `docker compose up -d` 会一并启动无网 Python 沙盒容器（等价于传 `--profile sandbox`） |
 | `CODE_ANALYSIS_ENABLED` | 否 | 是否允许对话在隔离沙盒内执行即席 Python 代码分析（`python_analyze`），默认 `false` |

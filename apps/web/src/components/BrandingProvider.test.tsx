@@ -10,6 +10,9 @@ function Probe() {
     <div>
       <span data-testid="brand-title">{branding.title}</span>
       <span data-testid="brand-subtitle">{branding.subtitle}</span>
+      <span data-testid="brand-watermark-enabled">{String(branding.watermark.enabled)}</span>
+      <span data-testid="brand-watermark-text">{branding.watermark.text}</span>
+      <span data-testid="brand-watermark-opacity">{String(branding.watermark.opacity)}</span>
       <BrandMark size={32} />
     </div>
   );
@@ -33,6 +36,17 @@ describe("BrandingProvider", () => {
           subtitle: "内部数据门户",
           iconUrl: "/api/public/branding/icon?v=123",
           faviconUrl: "/api/public/branding/favicon?v=456",
+          watermark: {
+            enabled: true,
+            text: "内部严禁外传",
+            showUser: true,
+            showTime: true,
+            opacity: 0.99,
+            fontSize: 16,
+            angle: -30,
+            gapX: 260,
+            gapY: 180,
+          },
         }),
         { status: 200, headers: { "Content-Type": "application/json" } },
       ),
@@ -49,6 +63,9 @@ describe("BrandingProvider", () => {
       expect(screen.getByTestId("brand-title")).toHaveTextContent("星云问数");
     });
     expect(screen.getByTestId("brand-subtitle")).toHaveTextContent("内部数据门户");
+    expect(screen.getByTestId("brand-watermark-enabled")).toHaveTextContent("true");
+    expect(screen.getByTestId("brand-watermark-text")).toHaveTextContent("内部严禁外传");
+    expect(screen.getByTestId("brand-watermark-opacity")).toHaveTextContent("0.5");
     expect(document.title).toBe("星云问数");
     expect(container.querySelector("img")?.getAttribute("src")).toBe(
       "/api/public/branding/icon?v=123",
@@ -87,6 +104,8 @@ describe("BrandingProvider", () => {
       expect(screen.getByTestId("brand-title")).toHaveTextContent("安全测试");
     });
     expect(screen.getByTestId("brand-subtitle")).toHaveTextContent("数据工作台");
+    expect(screen.getByTestId("brand-watermark-enabled")).toHaveTextContent("false");
+    expect(screen.getByTestId("brand-watermark-text")).toHaveTextContent("安全测试");
     expect(container.querySelector("img")?.getAttribute("src")).toBe("/logo.svg");
     expect(document.querySelector('link[rel="icon"]')?.getAttribute("href")).toBe("/favicon.svg");
   });
