@@ -23,6 +23,7 @@ import {
 import { PageSpinner } from "../../components/ui/spinner";
 import {
   createAdminUser,
+  downloadAdminUsersImportTemplate,
   fetchMe,
   importAdminUsers,
   listAdminUsers,
@@ -39,6 +40,7 @@ import {
   type RoleSummary,
   type UpdateAdminUserInput,
 } from "../../lib/api";
+import { downloadBlobFile } from "../../lib/conversation-export";
 import { describeApiError } from "../../lib/errors";
 import { queryKeys } from "../../lib/query";
 import { cn, formatDateTime } from "../../lib/utils";
@@ -915,19 +917,20 @@ function ImportUsersDialog({
     },
   });
 
+  const templateMutation = useMutation({
+    mutationFn: downloadAdminUsersImportTemplate,
+    onSuccess: (blob) => {
+      downloadBlobFile("datachat-users-template.xlsx", blob);
+    },
+  });
+
   const passwordValid = defaultPassword === "" || defaultPassword.trim().length >= 8;
   const canSubmit = file !== null && passwordValid && !mutation.isPending;
   const errorMessage = mutation.error
     ? describeApiError(mutation.error, "批量导入失败，请稍后重试。")
-    : null;
-
-  const downloadTemplate = () => {
-    downloadCsvFile("datachat-users-template.csv", [
-      ["用户名", "显示名称", "初始密码", "系统角色", "功能角色", "部门编码"],
-      ["zhangsan", "张三", "", "user", "成员", "SALES"],
-      ["lisi", "李四", "InitPass123", "user", "成员;分析师", "FINANCE"],
-    ]);
-  };
+    : templateMutation.error
+      ? describeApiError(templateMutation.error, "下载导入模板失败，请稍后重试。")
+      : null;
 
   const exportCredentials = () => {
     if (!result || result.created.length === 0) return;
@@ -980,17 +983,18 @@ function ImportUsersDialog({
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-subtle/60 px-3 py-2.5 text-xs">
             <div className="text-muted">
               支持列：<span className="text-ink">用户名</span>（必填）、显示名称、初始密码、系统角色、功能角色
-              {canManageDepartments ? "、部门编码" : ""}
+              {canManageDepartments ? "、部门编码" : ""}；Excel 模板已按当前系统数据预置下拉选项，多值请用 ; 分隔。
             </div>
             <Button
               type="button"
               variant="outline"
               size="sm"
               className="gap-1.5"
-              onClick={downloadTemplate}
+              disabled={templateMutation.isPending}
+              onClick={() => templateMutation.mutate()}
             >
               <Download className="h-3.5 w-3.5" />
-              下载导入模板（CSV）
+              {templateMutation.isPending ? "生成模板中…" : "下载导入模板（Excel）"}
             </Button>
           </div>
 

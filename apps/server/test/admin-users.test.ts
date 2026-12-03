@@ -6,7 +6,12 @@ import { createDb, type Db } from "../src/db/client.js";
 import { migrateDb } from "../src/db/migrate.js";
 import { insertDatasource } from "../src/db/repositories/datasources.js";
 import { insertUser } from "../src/db/repositories/users.js";
-import { createDepartment, setUserDepartments } from "../src/db/repositories/departments.js";
+import {
+  createDepartment,
+  setUserDepartments,
+  updateDepartment,
+} from "../src/db/repositories/departments.js";
+import { createRole, setUserRoles } from "../src/db/repositories/roles.js";
 import { queryAudit } from "../src/db/schema.js";
 import { hashPassword } from "../src/auth/password.js";
 import { createSessionSigner } from "../src/auth/jwt.js";
@@ -393,6 +398,264 @@ describe("admin users", () => {
     const auditDump = JSON.stringify(db.select().from(queryAudit).all());
     expect(auditDump).not.toContain("BatchDefault123");
     expect(auditDump).not.toContain(csvJson.created[0].initialPassword);
+    await a.close();
+  });
+
+  it("generates a dynamic .xlsx import template with live dropdowns and round-trips through import", async () => {
+    const a = await app();
+    createRole(db, { name: "分析师", description: "查看报表", permissions: ["chat.use"] });
+    const sales = createDepartment(db, { name: "销售部", code: "SALES", sortOrder: 1 });
+    createDepartment(db, { name: "华东区", code: "EAST", parentId: sales.id, sortOrder: 1 });
+    createDepartment(db, { name: "行政、人事部", code: "HR", sortOrder: 2 });
+    const archived = createDepartment(db, { name: "已归档部", code: "OLD", sortOrder: 3 });
+    updateDepartment(db, archived.id, { status: "archived" });
+
+    // Non-admin user without admin.users is denied.
+    const denied = await a.inject({
+      method: "GET",
+      url: "/api/admin/users/import-template",
+      cookies: { dc_session: userCookie },
+    });
+    expect(denied.statusCode).toBe(403);
+
+    // Non-admin user with admin.users (without admin.departments) omits the department column and reference list.
+    const usersManagerId = randomUUID();
+    insertUser(db, {
+      id: usersManagerId,
+      username: "user_mgr",
+      passwordHash: await hashPassword("mgr-pass-123"),
+      role: "user",
+      createdAt: Date.now(),
+    });
+    const userAdminRole = createRole(db, { name: "用户专员", permissions: ["admin.users"] });
+    setUserRoles(db, usersManagerId, [userAdminRole.id]);
+    const signer = createSessionSigner(config.appSecret);
+    const mgrCookie = await signer.sign({
+      sub: usersManagerId,
+      username: "user_mgr",
+      role: "user",
+    });
+
+    const mgrRes = await a.inject({
+      method: "GET",
+      url: "/api/admin/users/import-template",
+      cookies: { dc_session: mgrCookie },
+    });
+    expect(mgrRes.statusCode).toBe(200);
+    const mgrWb = new ExcelJS.Workbook();
+    await mgrWb.xlsx.load(Uint8Array.from(mgrRes.rawPayload).buffer);
+    const mgrImportSheet = mgrWb.getWorksheet("用户导入")!;
+    expect(mgrImportSheet.rowCount).toBe(3);
+    expect(mgrImportSheet.getRow(1).values).toEqual([
+      undefined,
+      "用户名",
+      "显示名称",
+      "初始密码",
+      "系统角色",
+      "功能角色",
+    ]);
+    expect(mgrImportSheet.getRow(2).values).toEqual([
+      undefined,
+      "zhangsan",
+      "张三",
+      "",
+      "普通用户",
+      "成员",
+    ]);
+    const mgrRefText = mgrWb
+      .getWorksheet("选项参考")!
+      .getSheetValues()
+      .flat()
+      .filter(Boolean)
+      .join(" ");
+    expect(mgrRefText).not.toContain("SALES");
+    expect(mgrRefText).not.toContain("销售部");
+
+    // Admin downloads the full template.
+    const res = await a.inject({
+      method: "GET",
+      url: "/api/admin/users/import-template",
+      cookies: { dc_session: adminCookie },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["content-type"]).toContain(
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    );
+    expect(res.headers["content-disposition"]).toContain("datachat-users-template.xlsx");
+    expect(res.headers["cache-control"]).toBe("no-store");
+
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(Uint8Array.from(res.rawPayload).buffer);
+    expect(wb.worksheets.map((ws) => ws.name)).toEqual(["用户导入", "选项参考", "填写说明"]);
+
+    const importSheet = wb.getWorksheet("用户导入")!;
+    expect(importSheet.rowCount).toBe(3);
+    expect(importSheet.getRow(1).values).toEqual([
+      undefined,
+      "用户名",
+      "显示名称",
+      "初始密码",
+      "系统角色",
+      "功能角色",
+      "部门编码",
+    ]);
+    expect(importSheet.getRow(2).values).toEqual([
+      undefined,
+      "zhangsan",
+      "张三",
+      "",
+      "普通用户",
+      "成员",
+      "SALES - 销售部",
+    ]);
+    expect(importSheet.getRow(3).values).toEqual([
+      undefined,
+      "lisi",
+      "李四",
+      "InitPass123",
+      "普通用户",
+      "成员;分析师",
+      "EAST - 销售部 / 华东区",
+    ]);
+
+    const refSheet = wb.getWorksheet("选项参考")!;
+    expect(refSheet.getCell("A2").value).toBe("普通用户");
+    expect(refSheet.getCell("A3").value).toBe("系统管理员");
+    const roleColValues = [
+      refSheet.getCell("C2").value,
+      refSheet.getCell("C3").value,
+      refSheet.getCell("C4").value,
+    ];
+    expect(roleColValues[0]).toBe("成员");
+    expect(roleColValues).toContain("分析师");
+    const deptColValues = [
+      refSheet.getCell("E2").value,
+      refSheet.getCell("E3").value,
+      refSheet.getCell("E4").value,
+    ];
+    expect(deptColValues).toEqual([
+      "SALES - 销售部",
+      "EAST - 销售部 / 华东区",
+      "HR - 行政、人事部",
+    ]);
+    expect(
+      refSheet
+        .getSheetValues()
+        .flat()
+        .filter(Boolean)
+        .join(" "),
+    ).not.toContain("OLD");
+
+    for (const row of [2, 201]) {
+      const sysDv = importSheet.getCell(`D${row}`).dataValidation;
+      expect(sysDv).toMatchObject({
+        type: "list",
+        formulae: ["'选项参考'!$A$2:$A$3"],
+      });
+
+      const roleDv = importSheet.getCell(`E${row}`).dataValidation;
+      expect(roleDv).toMatchObject({
+        type: "list",
+        formulae: ["'选项参考'!$C$2:$C$4"],
+      });
+      expect(roleDv.showErrorMessage).toBeFalsy();
+
+      const deptDv = importSheet.getCell(`F${row}`).dataValidation;
+      expect(deptDv).toMatchObject({
+        type: "list",
+        formulae: ["'选项参考'!$E$2:$E$4"],
+      });
+      expect(deptDv.showErrorMessage).toBeFalsy();
+    }
+
+    // Round-trip: fill the downloaded template using exact dropdown labels (including `、` inside a dept name).
+    importSheet.addRow([
+      "dropdown_admin",
+      "Dropdown Admin",
+      "AdminPass123",
+      "系统管理员",
+      "成员;分析师",
+      "SALES - 销售部;EAST - 销售部 / 华东区",
+    ]);
+    importSheet.addRow([
+      "dropdown_hr",
+      "HR User",
+      "HrPass1234",
+      "普通用户",
+      "成员",
+      "HR - 行政、人事部",
+    ]);
+    const filledBuffer = Buffer.from(await wb.xlsx.writeBuffer());
+    const boundary = "----datachatTemplateRoundTrip";
+    const payload = Buffer.concat([
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="filled.xlsx"\r\nContent-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\r\n\r\n`,
+      ),
+      filledBuffer,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    const importRes = await a.inject({
+      method: "POST",
+      url: "/api/admin/users/import",
+      cookies: { dc_session: adminCookie },
+      headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
+      payload,
+    });
+    expect(importRes.statusCode).toBe(200);
+    const importJson = importRes.json();
+    expect(importJson.summary).toEqual({ total: 4, created: 4, skipped: 0, failed: 0 });
+    const createdByUsername = new Map(
+      (importJson.created as Array<Record<string, unknown>>).map((row) => [row.username, row]),
+    );
+    expect(createdByUsername.get("zhangsan")).toMatchObject({
+      username: "zhangsan",
+      role: "user",
+      roles: ["成员"],
+      departments: ["销售部"],
+      passwordGenerated: true,
+    });
+    expect(createdByUsername.get("lisi")).toMatchObject({
+      username: "lisi",
+      role: "user",
+      roles: ["成员", "分析师"],
+      departments: ["华东区"],
+      passwordGenerated: false,
+    });
+    expect(createdByUsername.get("dropdown_admin")).toMatchObject({
+      username: "dropdown_admin",
+      role: "admin",
+      roles: ["成员", "分析师"],
+      departments: ["销售部", "华东区"],
+    });
+    expect(createdByUsername.get("dropdown_hr")).toMatchObject({
+      username: "dropdown_hr",
+      role: "user",
+      roles: ["成员"],
+      departments: ["行政、人事部"],
+    });
+
+    await a.close();
+  });
+
+  it("omits department list validation when no active departments exist", async () => {
+    const a = await app();
+    const res = await a.inject({
+      method: "GET",
+      url: "/api/admin/users/import-template",
+      cookies: { dc_session: adminCookie },
+    });
+    expect(res.statusCode).toBe(200);
+
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(Uint8Array.from(res.rawPayload).buffer);
+    const importSheet = wb.getWorksheet("用户导入")!;
+    expect(importSheet.rowCount).toBe(3);
+    expect(importSheet.getCell("F2").value).toBe("");
+    expect(importSheet.getCell("F3").value).toBe("");
+    expect(importSheet.getCell("D2").dataValidation?.type).toBe("list");
+    expect(importSheet.getCell("E2").dataValidation?.type).toBe("list");
+    expect(importSheet.getCell("F2").dataValidation).toBeUndefined();
+    expect(wb.getWorksheet("选项参考")!.getCell("E2").value).toContain("暂无启用部门");
     await a.close();
   });
 });

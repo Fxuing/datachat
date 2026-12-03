@@ -2047,6 +2047,19 @@ export function importAdminUsers(input: {
   });
 }
 
+export async function downloadAdminUsersImportTemplate(): Promise<Blob> {
+  const response = await fetch("/api/admin/users/import-template", {
+    credentials: "include",
+  });
+  if (response.status === 401) {
+    unauthorizedHandler?.();
+  }
+  if (!response.ok) {
+    throw await parseError(response);
+  }
+  return response.blob();
+}
+
 /** Role list row; roles govern functional permissions only. */
 export interface RoleSummary {
   id: string;

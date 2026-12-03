@@ -69,6 +69,39 @@ export interface UserImportResult {
 
 type ColumnKey = "username" | "displayName" | "password" | "role" | "roles" | "departments";
 
+const SYSTEM_ROLE_OPTIONS = [
+  { value: "普通用户", description: "仅拥有所分配功能角色与部门数据权限（默认）" },
+  { value: "系统管理员", description: "拥有全部管理与数据权限，不受角色与部门限制" },
+] as const;
+
+interface WorksheetWithDataValidations {
+  dataValidations?: {
+    add(address: string, validation: ExcelJS.DataValidation): void;
+  };
+}
+
+interface ActiveDepartmentOption {
+  dept: DepartmentRow;
+  path: string;
+  optionLabel: string;
+}
+
+const TEMPLATE_HEADER_FILL: ExcelJS.Fill = {
+  type: "pattern",
+  pattern: "solid",
+  fgColor: { argb: "FFF1F5F9" },
+};
+
+const TEMPLATE_HEADER_FONT: Partial<ExcelJS.Font> = {
+  bold: true,
+  size: 11,
+  color: { argb: "FF0F172A" },
+};
+
+const TEMPLATE_HEADER_BORDER: Partial<ExcelJS.Borders> = {
+  bottom: { style: "thin", color: { argb: "FFCBD5E1" } },
+};
+
 const HEADER_ALIASES: Record<string, ColumnKey> = {
   username: "username",
   用户名: "username",
@@ -174,26 +207,91 @@ export async function parseUserImportBuffer(fileName: string, buffer: Buffer): P
   throw new UserImportError("UNSUPPORTED_FILE_TYPE", "仅支持 .csv 或 .xlsx 文件", 400);
 }
 
-function splitListTokens(raw: string): string[] {
+function splitPrimaryTokens(raw: string): string[] {
   return raw
-    .split(/[;；|、]/)
+    .split(/[;；]/)
     .map((item) => item.trim())
     .filter(Boolean);
 }
 
+function buildActiveDepartmentOptions(departments: DepartmentRow[]): ActiveDepartmentOption[] {
+  const active = departments.filter((dept) => dept.status === "active");
+  const byId = new Map(active.map((dept) => [dept.id, dept]));
+  const childrenByParent = new Map<string | null, DepartmentRow[]>();
+  for (const dept of active) {
+    const parentKey = dept.parentId && byId.has(dept.parentId) ? dept.parentId : null;
+    const list = childrenByParent.get(parentKey) ?? [];
+    list.push(dept);
+    childrenByParent.set(parentKey, list);
+  }
+
+  const options: ActiveDepartmentOption[] = [];
+  const visited = new Set<string>();
+  const walk = (dept: DepartmentRow, parentPath: string) => {
+    if (visited.has(dept.id)) return;
+    visited.add(dept.id);
+    const name = dept.name.trim();
+    const code = dept.code.trim();
+    const path = parentPath ? `${parentPath} / ${name}` : name;
+    options.push({
+      dept,
+      path,
+      optionLabel: `${code} - ${path}`,
+    });
+    for (const child of childrenByParent.get(dept.id) ?? []) {
+      walk(child, path);
+    }
+  };
+
+  for (const root of childrenByParent.get(null) ?? []) {
+    walk(root, "");
+  }
+  for (const dept of active) {
+    if (!visited.has(dept.id)) {
+      walk(dept, "");
+    }
+  }
+  return options;
+}
+
+function sortRolesForTemplate(roles: RoleSummary[]): RoleSummary[] {
+  const member = roles.find((role) => role.id === "role_member");
+  const rest = roles.filter((role) => role.id !== "role_member");
+  return member ? [member, ...rest] : rest;
+}
+
 function parseSystemRole(raw: string): UserRole | null {
   const normalized = raw.trim().toLowerCase();
-  if (!normalized || normalized === "user" || normalized === "成员" || normalized === "普通用户" || normalized === "false" || normalized === "no" || normalized === "0") {
+  if (
+    !normalized ||
+    normalized === "user" ||
+    normalized === "成员" ||
+    normalized === "普通用户" ||
+    normalized === "false" ||
+    normalized === "no" ||
+    normalized === "0"
+  ) {
     return "user";
   }
-  if (normalized === "admin" || normalized === "管理员" || normalized === "true" || normalized === "yes" || normalized === "1") {
+  if (
+    normalized === "admin" ||
+    normalized === "管理员" ||
+    normalized === "系统管理员" ||
+    normalized === "true" ||
+    normalized === "yes" ||
+    normalized === "1"
+  ) {
     return "admin";
   }
   return null;
 }
 
-function resolveRoleTokens(tokens: string[], roles: RoleSummary[]): { roleIds: string[]; roleNames: string[] } | { error: string } {
-  if (tokens.length === 0) {
+function resolveRoleTokens(
+  raw: string,
+  roles: RoleSummary[],
+): { roleIds: string[]; roleNames: string[] } | { error: string } {
+  const primaryTokens = splitPrimaryTokens(raw);
+  if (primaryTokens.length === 0) {
     const member = roles.find((r) => r.id === "role_member");
     return {
       roleIds: ["role_member"],
@@ -202,62 +300,357 @@ function resolveRoleTokens(tokens: string[], roles: RoleSummary[]): { roleIds: s
   }
   const byId = new Map(roles.map((r) => [r.id, r]));
   const byNameLower = new Map(roles.map((r) => [r.name.trim().toLowerCase(), r]));
+  const matchSingle = (token: string): RoleSummary | undefined =>
+    byId.get(token) ?? byNameLower.get(token.toLowerCase());
+
   const roleIds: string[] = [];
   const roleNames: string[] = [];
   const seen = new Set<string>();
-  for (const token of tokens) {
-    const matched = byId.get(token) ?? byNameLower.get(token.toLowerCase());
-    if (!matched) {
-      return { error: `未知角色：${token}` };
-    }
+  const addRole = (matched: RoleSummary) => {
     if (!seen.has(matched.id)) {
       seen.add(matched.id);
       roleIds.push(matched.id);
       roleNames.push(matched.name);
     }
+  };
+
+  for (const primaryToken of primaryTokens) {
+    const direct = matchSingle(primaryToken);
+    if (direct) {
+      addRole(direct);
+      continue;
+    }
+    if (/[|、]/.test(primaryToken)) {
+      const subTokens = primaryToken
+        .split(/[|、]/)
+        .map((item) => item.trim())
+        .filter(Boolean);
+      if (subTokens.length === 0) {
+        return { error: `未知角色：${primaryToken}` };
+      }
+      for (const subToken of subTokens) {
+        const matched = matchSingle(subToken);
+        if (!matched) {
+          return { error: `未知角色：${subToken}` };
+        }
+        addRole(matched);
+      }
+      continue;
+    }
+    return { error: `未知角色：${primaryToken}` };
   }
   return { roleIds, roleNames };
 }
 
 function resolveDepartmentTokens(
-  tokens: string[],
+  raw: string,
   departments: DepartmentRow[],
 ): { departmentIds: string[]; departmentNames: string[] } | { error: string } {
-  if (tokens.length === 0) {
+  const primaryTokens = splitPrimaryTokens(raw);
+  if (primaryTokens.length === 0) {
     return { departmentIds: [], departmentNames: [] };
   }
+  const activeOptions = buildActiveDepartmentOptions(departments);
   const byCodeLower = new Map<string, DepartmentRow>();
   const byName = new Map<string, DepartmentRow[]>();
-  for (const dept of departments) {
+  const byOptionLabelLower = new Map<string, DepartmentRow>();
+  for (const option of activeOptions) {
+    const { dept, optionLabel } = option;
     byCodeLower.set(dept.code.trim().toLowerCase(), dept);
-    const list = byName.get(dept.name.trim()) ?? [];
+    const nameKey = dept.name.trim();
+    const list = byName.get(nameKey) ?? [];
     list.push(dept);
-    byName.set(dept.name.trim(), list);
+    byName.set(nameKey, list);
+    byOptionLabelLower.set(optionLabel.toLowerCase(), dept);
+    const shortLabelKey = `${dept.code.trim()} - ${nameKey}`.toLowerCase();
+    if (!byOptionLabelLower.has(shortLabelKey)) {
+      byOptionLabelLower.set(shortLabelKey, dept);
+    }
   }
+
+  const matchSingle = (token: string): { dept: DepartmentRow } | { error: string } => {
+    const byCode = byCodeLower.get(token.toLowerCase());
+    if (byCode) return { dept: byCode };
+
+    const nameMatches = byName.get(token);
+    if (nameMatches) {
+      if (nameMatches.length > 1) {
+        return { error: `存在多个同名部门「${token}」，请改用部门编码` };
+      }
+      if (nameMatches[0]) {
+        return { dept: nameMatches[0] };
+      }
+    }
+
+    const byOption = byOptionLabelLower.get(token.toLowerCase());
+    if (byOption) return { dept: byOption };
+
+    const sepIdx = token.indexOf(" - ");
+    if (sepIdx > 0) {
+      const codePrefix = token.slice(0, sepIdx).trim().toLowerCase();
+      const byPrefix = byCodeLower.get(codePrefix);
+      if (byPrefix) return { dept: byPrefix };
+    }
+
+    return { error: `未知部门：${token}` };
+  };
 
   const departmentIds: string[] = [];
   const departmentNames: string[] = [];
   const seen = new Set<string>();
-  for (const token of tokens) {
-    const byCode = byCodeLower.get(token.toLowerCase());
-    let matched = byCode;
-    if (!matched) {
-      const nameMatches = byName.get(token);
-      if (nameMatches && nameMatches.length > 1) {
-        return { error: `存在多个同名部门「${token}」，请改用部门编码` };
-      }
-      matched = nameMatches?.[0];
-    }
-    if (!matched) {
-      return { error: `未知部门：${token}` };
-    }
+  const addDepartment = (matched: DepartmentRow) => {
     if (!seen.has(matched.id)) {
       seen.add(matched.id);
       departmentIds.push(matched.id);
       departmentNames.push(matched.name);
     }
+  };
+
+  for (const primaryToken of primaryTokens) {
+    const direct = matchSingle(primaryToken);
+    if ("dept" in direct) {
+      addDepartment(direct.dept);
+      continue;
+    }
+    if (!direct.error.startsWith("存在多个同名部门") && /[|、]/.test(primaryToken)) {
+      const subTokens = primaryToken
+        .split(/[|、]/)
+        .map((item) => item.trim())
+        .filter(Boolean);
+      if (subTokens.length === 0) {
+        return direct;
+      }
+      for (const subToken of subTokens) {
+        const subMatch = matchSingle(subToken);
+        if ("error" in subMatch) {
+          return subMatch;
+        }
+        addDepartment(subMatch.dept);
+      }
+      continue;
+    }
+    return direct;
   }
   return { departmentIds, departmentNames };
+}
+
+function styleTemplateHeaderRow(sheet: ExcelJS.Worksheet): void {
+  const headerRow = sheet.getRow(1);
+  headerRow.height = 24;
+  headerRow.eachCell((cell) => {
+    cell.font = TEMPLATE_HEADER_FONT;
+    cell.fill = TEMPLATE_HEADER_FILL;
+    cell.border = TEMPLATE_HEADER_BORDER;
+    cell.alignment = { vertical: "middle" };
+  });
+}
+
+/** Generate a dynamic .xlsx import template with dropdown lists populated from live DB roles and departments. */
+export async function buildUserImportTemplate(
+  db: Db,
+  options: { allowDepartments: boolean },
+): Promise<Buffer> {
+  const allRoles = sortRolesForTemplate(listRoles(db));
+  const activeDeptOptions = options.allowDepartments
+    ? buildActiveDepartmentOptions(listDepartments(db))
+    : [];
+
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = "DataChat";
+  workbook.created = new Date();
+
+  const importSheet = workbook.addWorksheet("用户导入", {
+    views: [{ state: "frozen", ySplit: 1 }],
+  });
+  const importColumns: Partial<ExcelJS.Column>[] = [
+    { header: "用户名", key: "username", width: 20, style: { numFmt: "@" } },
+    { header: "显示名称", key: "displayName", width: 20, style: { numFmt: "@" } },
+    { header: "初始密码", key: "password", width: 20, style: { numFmt: "@" } },
+    { header: "系统角色", key: "role", width: 16, style: { numFmt: "@" } },
+    { header: "功能角色", key: "roles", width: 26, style: { numFmt: "@" } },
+  ];
+  if (options.allowDepartments) {
+    importColumns.push({
+      header: "部门编码",
+      key: "departments",
+      width: 34,
+      style: { numFmt: "@" },
+    });
+  }
+  importSheet.columns = importColumns;
+  styleTemplateHeaderRow(importSheet);
+
+  const firstRoleExample = allRoles[0]?.name ?? "成员";
+  const twoRolesExample =
+    allRoles.length > 1 ? `${allRoles[0]!.name};${allRoles[1]!.name}` : firstRoleExample;
+  const firstDeptExample = activeDeptOptions[0]?.optionLabel ?? "";
+  const secondDeptExample =
+    activeDeptOptions[1]?.optionLabel ?? activeDeptOptions[0]?.optionLabel ?? "";
+
+  importSheet.addRow({
+    username: "zhangsan",
+    displayName: "张三",
+    password: "",
+    role: "普通用户",
+    roles: firstRoleExample,
+    ...(options.allowDepartments ? { departments: firstDeptExample } : {}),
+  });
+  importSheet.addRow({
+    username: "lisi",
+    displayName: "李四",
+    password: "InitPass123",
+    role: "普通用户",
+    roles: twoRolesExample,
+    ...(options.allowDepartments ? { departments: secondDeptExample } : {}),
+  });
+
+  const maxTemplateRow = USER_IMPORT_MAX_ROWS + 1;
+  const dataValidations = (importSheet as unknown as WorksheetWithDataValidations).dataValidations;
+  if (dataValidations) {
+    dataValidations.add(`D2:D${maxTemplateRow}`, {
+      type: "list",
+      allowBlank: true,
+      formulae: ["'选项参考'!$A$2:$A$3"],
+      showInputMessage: true,
+      promptTitle: "系统角色",
+      prompt: "请从下拉列表选择：普通用户（默认）或系统管理员",
+      showErrorMessage: true,
+      errorStyle: "warning",
+      errorTitle: "系统角色提示",
+      error: "建议从下拉列表选择「普通用户」或「系统管理员」",
+    });
+    if (allRoles.length > 0) {
+      dataValidations.add(`E2:E${maxTemplateRow}`, {
+        type: "list",
+        allowBlank: true,
+        formulae: [`'选项参考'!$C$2:$C$${allRoles.length + 1}`],
+        showInputMessage: true,
+        promptTitle: "功能角色",
+        prompt: "可下拉单选；如需多个角色请用分号 ; 分隔，留空默认「成员」",
+        showErrorMessage: false,
+      });
+    }
+    if (options.allowDepartments && activeDeptOptions.length > 0) {
+      dataValidations.add(`F2:F${maxTemplateRow}`, {
+        type: "list",
+        allowBlank: true,
+        formulae: [`'选项参考'!$E$2:$E$${activeDeptOptions.length + 1}`],
+        showInputMessage: true,
+        promptTitle: "部门编码",
+        prompt: "可下拉单选；如需多个部门请用分号 ; 分隔，留空表示暂不分配",
+        showErrorMessage: false,
+      });
+    }
+  }
+
+  const refSheet = workbook.addWorksheet("选项参考", {
+    views: [{ state: "frozen", ySplit: 1 }],
+  });
+  const refColumns: Partial<ExcelJS.Column>[] = [
+    { header: "系统角色", key: "sysRole", width: 16 },
+    { header: "系统角色说明", key: "sysDesc", width: 38 },
+    { header: "功能角色", key: "roleName", width: 22 },
+    { header: "功能角色说明", key: "roleDesc", width: 32 },
+  ];
+  if (options.allowDepartments) {
+    refColumns.push(
+      { header: "部门选项（下拉值）", key: "deptOption", width: 34 },
+      { header: "部门编码", key: "deptCode", width: 18 },
+      { header: "部门路径", key: "deptPath", width: 32 },
+    );
+  }
+  refSheet.columns = refColumns;
+
+  const maxRefRows = Math.max(
+    SYSTEM_ROLE_OPTIONS.length,
+    allRoles.length,
+    options.allowDepartments ? Math.max(activeDeptOptions.length, 1) : 0,
+  );
+  for (let i = 0; i < maxRefRows; i += 1) {
+    const sysOpt = SYSTEM_ROLE_OPTIONS[i];
+    const roleOpt = allRoles[i];
+    const deptOpt = options.allowDepartments ? activeDeptOptions[i] : undefined;
+    const rowData: Record<string, string> = {
+      sysRole: sysOpt?.value ?? "",
+      sysDesc: sysOpt?.description ?? "",
+      roleName: roleOpt?.name ?? "",
+      roleDesc:
+        roleOpt?.description?.trim() ||
+        (roleOpt ? (roleOpt.builtin ? "内置角色" : "自定义角色") : ""),
+    };
+    if (options.allowDepartments) {
+      rowData.deptOption =
+        deptOpt?.optionLabel ??
+        (i === 0 && activeDeptOptions.length === 0
+          ? "（当前暂无启用部门，请先在部门管理中创建）"
+          : "");
+      rowData.deptCode = deptOpt?.dept.code ?? "";
+      rowData.deptPath = deptOpt?.path ?? "";
+    }
+    refSheet.addRow(rowData);
+  }
+  styleTemplateHeaderRow(refSheet);
+
+  const guideSheet = workbook.addWorksheet("填写说明", {
+    views: [{ state: "frozen", ySplit: 1 }],
+  });
+  guideSheet.columns = [
+    { header: "字段", key: "field", width: 16 },
+    { header: "是否必填", key: "required", width: 12 },
+    { header: "填写规则", key: "rule", width: 56 },
+    { header: "示例", key: "example", width: 32 },
+  ];
+  const guideFirstDeptExample = firstDeptExample || "SALES - 销售部";
+
+  guideSheet.addRow({
+    field: "用户名",
+    required: "必填",
+    rule: "2 到 64 个字符（不区分大小写，系统内唯一，已存在账号将跳过）",
+    example: "zhangsan",
+  });
+  guideSheet.addRow({
+    field: "显示名称",
+    required: "选填",
+    rule: "用于界面展示的姓名或昵称，最多 64 个字符，留空则显示用户名",
+    example: "张三",
+  });
+  guideSheet.addRow({
+    field: "初始密码",
+    required: "选填",
+    rule: "8 到 200 个字符；留空则使用弹窗填写的统一默认密码或自动生成 12 位随机密码",
+    example: "InitPass123",
+  });
+  guideSheet.addRow({
+    field: "系统角色",
+    required: "选填",
+    rule: "请从下拉列表选择「普通用户」或「系统管理员」（也兼容 user / admin）；留空默认「普通用户」",
+    example: "普通用户",
+  });
+  guideSheet.addRow({
+    field: "功能角色",
+    required: "选填",
+    rule: "可从下拉列表单选；如需分配多个功能角色，请用英文或中文分号（;）分隔；留空默认「成员」",
+    example: twoRolesExample,
+  });
+  if (options.allowDepartments) {
+    guideSheet.addRow({
+      field: "部门编码",
+      required: "选填",
+      rule: "可从下拉列表选择「编码 - 部门路径」（也兼容直接填部门编码或唯一部门名称）；多个部门用分号（;）分隔",
+      example: guideFirstDeptExample,
+    });
+  }
+  guideSheet.addRow({
+    field: "导入限制",
+    required: "说明",
+    rule: `单次最多导入 ${USER_IMPORT_MAX_ROWS} 名用户、文件不超过 2 MB；「用户导入」第 2-3 行为示例数据，导入前请修改或删除，并保持其为第一个工作表且勿修改表头名称。`,
+    example: "",
+  });
+  guideSheet.getColumn("rule").alignment = { wrapText: true, vertical: "top" };
+  styleTemplateHeaderRow(guideSheet);
+
+  const output = await workbook.xlsx.writeBuffer();
+  return Buffer.from(output);
 }
 
 export async function importUsersBatch(
@@ -360,23 +753,23 @@ export async function importUsersBatch(
       errors.push({
         row: rowNumber,
         username,
-        reason: `系统角色不合法：${getCell("role")}（仅支持 user / admin）`,
+        reason: `系统角色不合法：${getCell("role")}（仅支持 普通用户 / 系统管理员 / user / admin）`,
       });
       continue;
     }
 
-    const roleResolved = resolveRoleTokens(splitListTokens(getCell("roles")), allRoles);
+    const roleResolved = resolveRoleTokens(getCell("roles"), allRoles);
     if ("error" in roleResolved) {
       errors.push({ row: rowNumber, username, reason: roleResolved.error });
       continue;
     }
 
-    const deptTokens = splitListTokens(getCell("departments"));
-    if (deptTokens.length > 0 && !input.allowDepartments) {
+    const rawDepartments = getCell("departments");
+    if (splitPrimaryTokens(rawDepartments).length > 0 && !input.allowDepartments) {
       errors.push({ row: rowNumber, username, reason: "缺少部门管理权限" });
       continue;
     }
-    const deptResolved = resolveDepartmentTokens(deptTokens, activeDepartments);
+    const deptResolved = resolveDepartmentTokens(rawDepartments, activeDepartments);
     if ("error" in deptResolved) {
       errors.push({ row: rowNumber, username, reason: deptResolved.error });
       continue;

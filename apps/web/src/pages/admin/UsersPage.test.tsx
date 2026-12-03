@@ -157,6 +157,14 @@ function stubApi() {
         generated: true,
       });
     }
+    if (url === "/api/admin/users/import-template" && method === "GET") {
+      return new Response(new Uint8Array([80, 75, 3, 4]), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        },
+      });
+    }
     if (url === "/api/admin/users/import" && method === "POST") {
       return jsonResponse({
         summary: { total: 2, created: 1, skipped: 1, failed: 0 },
@@ -513,6 +521,60 @@ describe("UsersPage", () => {
         ([input, init]) => String(input) === "/api/admin/users/import" && init?.method === "POST",
       ),
     ).toBe(true);
+  });
+
+  it("downloads the dynamic Excel import template and surfaces download errors", async () => {
+    const browser = userEvent.setup();
+    const fetchMock = stubApi();
+    const downloadedFiles: string[] = [];
+    const createObjectUrlMock = vi.fn(() => "blob:user-import-template");
+    const revokeObjectUrlMock = vi.fn();
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      writable: true,
+      value: createObjectUrlMock,
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      writable: true,
+      value: revokeObjectUrlMock,
+    });
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      downloadedFiles.push(this.download);
+    });
+
+    try {
+      renderPage();
+
+      await screen.findByText("Bob");
+      await browser.click(screen.getByRole("button", { name: "批量导入" }));
+
+      const dialog = await screen.findByRole("dialog");
+      await browser.click(within(dialog).getByRole("button", { name: "下载导入模板（Excel）" }));
+
+      await waitFor(() => {
+        expect(downloadedFiles).toEqual(["datachat-users-template.xlsx"]);
+      });
+      expect(
+        fetchMock.mock.calls.some(
+          ([input, init]) =>
+            String(input) === "/api/admin/users/import-template" &&
+            (init?.method ?? "GET") === "GET",
+        ),
+      ).toBe(true);
+      expect(revokeObjectUrlMock).toHaveBeenCalledTimes(1);
+
+      // Verify download error is surfaced inline in the dialog.
+      fetchMock.mockImplementationOnce(async () =>
+        jsonResponse({ error: { code: "PERMISSION_DENIED", message: "无权下载模板" } }, 403),
+      );
+      await browser.click(within(dialog).getByRole("button", { name: "下载导入模板（Excel）" }));
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent("无权下载模板");
+    } finally {
+      clickSpy.mockRestore();
+    }
   });
 
   it("allows changing own password from the sidebar button", async () => {

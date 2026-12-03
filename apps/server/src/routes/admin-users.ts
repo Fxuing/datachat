@@ -25,6 +25,7 @@ import {
 } from "../db/repositories/roles.js";
 import { safeRecordAuditEvent } from "../services/audit.js";
 import {
+  buildUserImportTemplate,
   importUsersBatch,
   parseUserImportBuffer,
   parseUserImportCsvText,
@@ -315,6 +316,24 @@ export async function adminUserRoutes(app: FastifyInstance, opts: { db: Db }): P
       };
     },
   );
+
+  app.get("/api/admin/users/import-template", { preHandler: usersAdmin }, async (request, reply) => {
+    const allowDepartments =
+      request.authUser?.role === "admin" ||
+      Boolean(request.access?.permissions.has("admin.departments"));
+    const buffer = await buildUserImportTemplate(db, { allowDepartments });
+    return reply
+      .header(
+        "Content-Type",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      )
+      .header(
+        "Content-Disposition",
+        'attachment; filename="datachat-users-template.xlsx"; filename*=UTF-8\'\'datachat-users-template.xlsx',
+      )
+      .header("Cache-Control", "no-store")
+      .send(buffer);
+  });
 
   app.post("/api/admin/users/import", { preHandler: usersAdmin }, async (request, reply) => {
     try {

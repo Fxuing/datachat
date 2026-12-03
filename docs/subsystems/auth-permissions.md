@@ -23,7 +23,8 @@
 3. 密码生命周期与批量导入：
    - 用户自助修改密码（`POST /api/auth/password`）：校验当前密码后更新 `password_hash` 并递增 `token_version`，同时为当前请求签发新 cookie（当前浏览器保持登录，其他设备旧会话立即失效）；当前密码错误返回 `400 INVALID_PASSWORD`（不返回 401 以避免误登出）。
    - 管理员重置密码（`POST /api/admin/users/:id/reset-password` 及 `PATCH /api/admin/users/:id` 携带新密码）：递增目标用户的 `token_version` 令其全部在线会话立即失效；专用重置端点支持自动生成随机密码并在响应中一次性返回明文（严禁写入审计日志）。
-   - 管理员批量导入（`POST /api/admin/users/import`）：支持 `.csv` / `.xlsx`（单次 ≤ 200 行、文件 ≤ 2 MB），在 `user-import.ts` 中解析用户名、显示名称、初始密码、系统角色、功能角色与部门编码（仅管理员或具备 `admin.departments` 权限时允许分配部门），已存在用户名按跳过处理、非法行记入失败明细。
+   - 管理员批量导入模板（`GET /api/admin/users/import-template`）：需要 `admin.users`，返回 `Cache-Control: no-store` 的动态 `.xlsx` 模板，在 `buildUserImportTemplate` 中根据数据库实时角色与启用部门预置 2 行示例数据、Excel 下拉序列（系统角色：`普通用户`/`系统管理员`，功能角色与部门支持分号 `;` 多选）及 `选项参考`/`填写说明` 工作表；操作者既非管理员也无 `admin.departments` 权限时不暴露部门列表且省略部门列。
+   - 管理员批量导入（`POST /api/admin/users/import`）：支持 `.csv` / `.xlsx`（单次 ≤ 200 行、文件 ≤ 2 MB），在 `user-import.ts` 中解析用户名、显示名称、初始密码、系统角色（兼容 `普通用户`/`系统管理员`/`user`/`admin`）、功能角色与部门编码（同时兼容原始编码/名称与模板下拉格式 `编码 - 部门路径`，仅管理员或具备 `admin.departments` 权限时允许分配部门），已存在用户名按跳过处理、非法行记入失败明细。
 3. `requirePermission(permission)` 先调用 `authenticate`，再检查 `request.access.permissions`；失败返回 `403 PERMISSION_DENIED`，并带上缺失的权限。
 4. 路由/服务检查资源归属和数据源授权。访问其他用户的资源返回 `404`，不是 `403`（不泄露资源是否存在）。
 5. Agent 工具从会话上下文中拿 `userId`/`datasourceId`，不从模型参数里拿，并在查询前重新检查权限。排队中或定时运行的 run 在执行时重新解析权限。
