@@ -13,6 +13,9 @@ interface MermaidPalette {
   lineStrong: string;
   muted: string;
   brandSoft: string;
+  brandBorder: string;
+  edgeLine: string;
+  dropShadow: string;
 }
 
 const LIGHT_PALETTE: MermaidPalette = {
@@ -23,6 +26,9 @@ const LIGHT_PALETTE: MermaidPalette = {
   lineStrong: "rgb(212, 212, 216)",
   muted: "rgb(113, 113, 122)",
   brandSoft: "rgb(238, 242, 255)",
+  brandBorder: "rgb(199, 210, 254)",
+  edgeLine: "rgb(161, 161, 170)",
+  dropShadow: "drop-shadow(0px 1px 2px rgba(24, 24, 27, 0.06))",
 };
 
 const DARK_PALETTE_FALLBACK: MermaidPalette = {
@@ -33,7 +39,16 @@ const DARK_PALETTE_FALLBACK: MermaidPalette = {
   lineStrong: "rgb(68, 68, 78)",
   muted: "rgb(158, 158, 168)",
   brandSoft: "rgb(30, 27, 75)",
+  brandBorder: "rgb(67, 56, 138)",
+  edgeLine: "rgb(113, 113, 122)",
+  dropShadow: "drop-shadow(0px 2px 4px rgba(0, 0, 0, 0.35))",
 };
+
+const MERMAID_THEME_CSS = [
+  ".node rect, .cluster rect, rect.actor { rx: 8px; ry: 8px; }",
+  ".edgeLabel .labelBkg { border-radius: 4px; }",
+  ".cluster-label .nodeLabel { font-weight: 600; }",
+].join("\n");
 
 let configuredFor: boolean | null = null;
 let exportSequence = 0;
@@ -58,11 +73,14 @@ function paletteFor(dark: boolean): MermaidPalette {
     lineStrong: cssColor("--line-strong", DARK_PALETTE_FALLBACK.lineStrong),
     muted: cssColor("--muted", DARK_PALETTE_FALLBACK.muted),
     brandSoft: cssColor("--brand-soft", DARK_PALETTE_FALLBACK.brandSoft),
+    brandBorder: DARK_PALETTE_FALLBACK.brandBorder,
+    edgeLine: DARK_PALETTE_FALLBACK.edgeLine,
+    dropShadow: DARK_PALETTE_FALLBACK.dropShadow,
   };
 }
 
 /** Map the app's design tokens onto mermaid's theme variables for light or dark theme. */
-export function themeVariablesFor(dark: boolean): Record<string, string | boolean> {
+export function themeVariablesFor(dark: boolean): Record<string, string | number | boolean> {
   const palette = paletteFor(dark);
   const fontFamily =
     typeof window !== "undefined"
@@ -73,37 +91,56 @@ export function themeVariablesFor(dark: boolean): Record<string, string | boolea
     darkMode: dark,
     fontFamily,
     fontSize: "13px",
+    radius: 8,
+    strokeWidth: 1.25,
+    useGradient: false,
+    dropShadow: palette.dropShadow,
     background: palette.surface,
     mainBkg: palette.brandSoft,
     primaryColor: palette.brandSoft,
     primaryTextColor: palette.ink,
-    primaryBorderColor: palette.lineStrong,
+    primaryBorderColor: palette.brandBorder,
     secondaryColor: palette.subtle,
     secondaryTextColor: palette.ink,
-    secondaryBorderColor: palette.line,
+    secondaryBorderColor: palette.lineStrong,
     tertiaryColor: palette.surface,
     tertiaryTextColor: palette.ink,
     tertiaryBorderColor: palette.line,
-    lineColor: palette.lineStrong,
+    lineColor: palette.edgeLine,
+    arrowheadColor: palette.edgeLine,
+    defaultLinkColor: palette.edgeLine,
     textColor: palette.ink,
-    nodeBorder: palette.lineStrong,
+    nodeBkg: palette.brandSoft,
+    nodeBorder: palette.brandBorder,
     nodeTextColor: palette.ink,
     clusterBkg: palette.subtle,
-    clusterBorder: palette.line,
+    clusterBorder: palette.lineStrong,
     edgeLabelBackground: palette.surface,
     titleColor: palette.ink,
+    // ER diagrams
+    rowOdd: palette.surface,
+    rowEven: palette.subtle,
+    // state diagrams
+    stateBkg: palette.brandSoft,
+    labelBackgroundColor: palette.surface,
+    transitionColor: palette.edgeLine,
+    transitionLabelColor: palette.ink,
+    compositeBackground: palette.surface,
     // sequence diagrams
     actorBkg: palette.brandSoft,
-    actorBorder: palette.lineStrong,
+    actorBorder: palette.brandBorder,
+    actorLineColor: palette.lineStrong,
     actorTextColor: palette.ink,
-    signalColor: palette.muted,
+    signalColor: palette.edgeLine,
     signalTextColor: palette.ink,
-    labelBoxBkgColor: palette.brandSoft,
-    labelBoxBorderColor: palette.line,
+    labelBoxBkgColor: palette.subtle,
+    labelBoxBorderColor: palette.lineStrong,
     labelTextColor: palette.ink,
     noteBkgColor: palette.subtle,
-    noteBorderColor: palette.line,
+    noteBorderColor: palette.lineStrong,
     noteTextColor: palette.ink,
+    activationBkgColor: palette.subtle,
+    activationBorderColor: palette.brandBorder,
   };
 }
 
@@ -137,8 +174,26 @@ export async function renderMermaidSvg(
         // Sanitise labels, no click handlers or raw HTML from model output.
         securityLevel: "strict",
         theme: "base",
+        look: "neo",
         darkMode: options.dark,
         themeVariables: themeVariablesFor(options.dark),
+        themeCSS: MERMAID_THEME_CSS,
+        flowchart: {
+          curve: "basis",
+          padding: 14,
+          nodeSpacing: 36,
+          rankSpacing: 44,
+        },
+        er: {
+          entityPadding: 14,
+          fontSize: 12,
+        },
+        sequence: {
+          actorMargin: 44,
+          boxMargin: 10,
+          messageMargin: 34,
+          height: 46,
+        },
       });
       configuredFor = options.dark;
     }

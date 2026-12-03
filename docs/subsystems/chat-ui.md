@@ -53,7 +53,7 @@ React Query 是服务端状态缓存；使用 `lib/query.ts` 的 `queryKeys` 和
 4. 确保被引用的 artifact 不会再渲染成独立卡片。
 5. 加解析器测试、每个消费端一个渲染测试，以及一个流式测试。
 
-Mermaid 代码块由 `MermaidDiagram` 在聊天、报告和公开分享中渲染；保留源码回退和严格安全级别。
+Mermaid 代码块由 `MermaidDiagram`（[`MermaidDiagram.tsx`](../../apps/web/src/components/markdown/MermaidDiagram.tsx)）在聊天、报告和公开分享中渲染；保留源码回退和严格安全级别，并支持点击图表或右上角「全屏」按钮打开大图弹窗进行缩放（25%–400%、适应窗口、Ctrl/⌘ + 滚轮与快捷键）和拖拽平移。
 
 ## 布局与交互契约
 
