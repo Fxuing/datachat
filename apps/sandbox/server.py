@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import hmac
 import http.server
+from http.server import BaseHTTPRequestHandler
 import importlib.util
 import json
 import math
@@ -455,7 +456,7 @@ def _execute_job(payload: dict[str, Any], conn: socket.socket | None = None) -> 
             _wipe_jobs_root(JOBS_ROOT)
 
 
-class SandboxHandler(http.server.BaseHTTPRequestHandler):
+class handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def log_message(self, format: str, *args: Any) -> None:
@@ -526,7 +527,7 @@ class SandboxHandler(http.server.BaseHTTPRequestHandler):
         self._send_json(code, body)
 
 
-handler = SandboxHandler
+SandboxHandler = handler
 
 
 class ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
