@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": "22.x"
+  },
   "scripts": {
     "dev": "pnpm --filter @datachat/datasource-sdk build && pnpm --filter @datachat/shared build && tsx watch --env-file-if-exists=../../.env src/index.ts",
     "build": "tsc -p tsconfig.json && node scripts/copy-drizzle.mjs",
