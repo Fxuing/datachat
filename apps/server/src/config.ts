@@ -1,3 +1,4 @@
+import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
 
@@ -21,7 +22,7 @@ const envSchema = z
       z.enum(["development", "test", "production"]).default("development"),
     ),
     APP_SECRET: z.string().min(32, "APP_SECRET 至少 32 个字符"),
-    DATA_DIR: z.preprocess(emptyToUndefined, z.string().default("./data")),
+    DATA_DIR: z.preprocess(emptyToUndefined, z.string().optional()),
     LOG_LEVEL: z.preprocess(
       emptyToUndefined,
       z
@@ -57,13 +58,13 @@ const envSchema = z
       z.coerce.number().int().min(0).max(8760).default(0),
     ),
     /** Allow MCP http(s) endpoints on loopback/private/metadata addresses (tests only). */
-    /** Trust X-Forwarded-* headers; enable only behind the bundled nginx. */
+    /** Trust X-Forwarded-* headers; enable only behind the bundled nginx or Vercel proxy. */
     TRUST_PROXY: z.preprocess(
       emptyToUndefined,
       z
         .enum(["true", "false", "1", "0"])
-        .default("false")
-        .transform((value) => value === "true" || value === "1"),
+        .transform((value) => value === "true" || value === "1")
+        .optional(),
     ),
     /** Force the session cookie Secure flag; defaults to https when APP_ORIGIN is configured. */
     COOKIE_SECURE: z.preprocess(
@@ -301,11 +302,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     throw error;
   }
 
+  const isVercel = Boolean(env.VERCEL && env.VERCEL !== "0" && env.VERCEL !== "false");
+  const rawDataDir = parsed.DATA_DIR ?? (isVercel ? path.join(os.tmpdir(), "datachat-data") : "./data");
+  const trustProxy = parsed.TRUST_PROXY ?? isVercel;
+
   // Resolve relative data dirs against the repo root so the DB location does not
   // depend on the directory the process happened to be started from.
-  const dataDir = path.isAbsolute(parsed.DATA_DIR)
-    ? parsed.DATA_DIR
-    : path.resolve(REPO_ROOT, parsed.DATA_DIR);
+  const dataDir = path.isAbsolute(rawDataDir)
+    ? rawDataDir
+    : path.resolve(REPO_ROOT, rawDataDir);
 
   return {
     port: parsed.PORT,
@@ -330,7 +335,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     queryTimeoutMs: parsed.QUERY_TIMEOUT_MS,
     retentionSweepHours: parsed.RETENTION_SWEEP_HOURS,
     mcpAllowPrivateHosts: parsed.MCP_ALLOW_PRIVATE_HOSTS,
-    trustProxy: parsed.TRUST_PROXY,
+    trustProxy,
     datasourcePlugins: (parsed.DATASOURCE_PLUGINS ?? "")
       .split(",")
       .map((value) => value.trim())

@@ -136,7 +136,7 @@ export class HttpSkillSandboxRunner implements ScriptSandboxRunner {
           const basePath = parsed.pathname.endsWith("/")
             ? parsed.pathname.slice(0, -1)
             : parsed.pathname;
-          const reqPath = `${basePath}/execute`;
+          const reqPath = `${basePath}/execute${parsed.search}`;
           const transport = parsed.protocol === "https:" ? https : http;
           req = transport.request(
             {

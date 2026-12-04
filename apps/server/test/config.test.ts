@@ -1,3 +1,4 @@
+import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "../src/config.js";
@@ -169,5 +170,33 @@ describe("loadConfig", () => {
     expect(() =>
       loadConfig({ APP_SECRET: validSecret, WATERMARK_TEXT: "x".repeat(121) }),
     ).toThrow(/WATERMARK_TEXT/);
+  });
+
+  it("reads SANDBOX_URL binding and lets SKILL_SANDBOX_URL override it", () => {
+    expect(
+      loadConfig({ APP_SECRET: validSecret, SANDBOX_URL: "https://sandbox.internal" }).skillSandboxUrl,
+    ).toBe("https://sandbox.internal");
+    expect(
+      loadConfig({
+        APP_SECRET: validSecret,
+        SANDBOX_URL: "https://sandbox.internal",
+        SKILL_SANDBOX_URL: "http://127.0.0.1:8090",
+      }).skillSandboxUrl,
+    ).toBe("http://127.0.0.1:8090");
+  });
+
+  it("defaults DATA_DIR to tmpdir and TRUST_PROXY to true on Vercel while allowing overrides", () => {
+    const vercelDefaults = loadConfig({ APP_SECRET: validSecret, VERCEL: "1" });
+    expect(vercelDefaults.trustProxy).toBe(true);
+    expect(vercelDefaults.dataDir).toBe(path.join(os.tmpdir(), "datachat-data"));
+
+    const overridden = loadConfig({
+      APP_SECRET: validSecret,
+      VERCEL: "1",
+      TRUST_PROXY: "false",
+      DATA_DIR: "./custom-data",
+    });
+    expect(overridden.trustProxy).toBe(false);
+    expect(overridden.dataDir).toBe(path.resolve(import.meta.dirname, "../../../custom-data"));
   });
 });

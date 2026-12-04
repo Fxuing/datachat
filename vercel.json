@@ -1,0 +1,43 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "sandbox": {
+      "root": "apps/sandbox",
+      "runtime": "python",
+      "entrypoint": "server.py"
+    },
+    "server": {
+      "root": "apps/server",
+      "framework": "fastify",
+      "entrypoint": "src/index.ts",
+      "buildCommand": "pnpm --filter @datachat/datasource-sdk build && pnpm --filter @datachat/shared build && pnpm --filter @datachat/server build",
+      "bindings": [
+        {
+          "type": "service",
+          "service": "sandbox",
+          "format": "url",
+          "env": "SANDBOX_URL"
+        }
+      ]
+    },
+    "web": {
+      "root": "apps/web",
+      "framework": "vite",
+      "buildCommand": "pnpm --filter @datachat/datasource-sdk build && pnpm --filter @datachat/shared build && pnpm --filter @datachat/web build"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": {
+        "service": "server"
+      }
+    },
+    {
+      "source": "/(.*)",
+      "destination": {
+        "service": "web"
+      }
+    }
+  ]
+}

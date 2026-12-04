@@ -156,3 +156,5 @@ try {
   });
   throw error;
 }
+
+export default app;

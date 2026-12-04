@@ -82,7 +82,7 @@ def _kill_process_tree(proc: subprocess.Popen[bytes]) -> None:
 
 
 def _client_disconnected(conn: socket.socket | None) -> bool:
-    if conn is None or not hasattr(socket, "MSG_PEEK") or not hasattr(socket, "MSG_DONTWAIT"):
+    if not isinstance(conn, socket.socket) or not hasattr(socket, "MSG_PEEK") or not hasattr(socket, "MSG_DONTWAIT"):
         return False
     try:
         peek = conn.recv(1, socket.MSG_PEEK | socket.MSG_DONTWAIT)
@@ -480,7 +480,8 @@ class SandboxHandler(http.server.BaseHTTPRequestHandler):
         return hmac.compare_digest(auth, expected)
 
     def do_GET(self) -> None:
-        if self.path != "/health":
+        path = self.path.split("?", 1)[0]
+        if path != "/health":
             self._send_json(404, {"error": {"code": "NOT_FOUND", "message": "not found"}})
             return
         if not self._authorized():
@@ -494,7 +495,8 @@ class SandboxHandler(http.server.BaseHTTPRequestHandler):
         self._send_json(200, {"ok": True, "python": sys.version.split()[0], "packages": packages})
 
     def do_POST(self) -> None:
-        if self.path != "/execute":
+        path = self.path.split("?", 1)[0]
+        if path != "/execute":
             self._send_json(404, {"error": {"code": "NOT_FOUND", "message": "not found"}})
             return
         if not self._authorized():
@@ -520,8 +522,11 @@ class SandboxHandler(http.server.BaseHTTPRequestHandler):
             self._send_json(400, {"error": {"code": "VALIDATION", "message": "请求体必须为 JSON 对象"}})
             return
 
-        code, body = _execute_job(payload, self.connection)
+        code, body = _execute_job(payload, getattr(self, "connection", None))
         self._send_json(code, body)
+
+
+handler = SandboxHandler
 
 
 class ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
