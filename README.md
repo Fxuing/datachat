@@ -5,82 +5,84 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A522.9-339933.svg)](package.json)
 
-面向团队的开源对话式数据分析平台（ChatBI）：用自然语言向 **MySQL / PostgreSQL** 或任意自定义插件数据源提问，或直接上传 **Excel / CSV** 文件进行即席与复用分析，自动生成只读 SQL、可交互图表、个人数据看板与可分享的分析报告。
+English | [简体中文](README_CN.md)
+
+An open-source conversational data analysis platform (ChatBI) for teams: query **MySQL / PostgreSQL** or any custom plugin datasource in natural language, or upload **Excel / CSV** files for ad-hoc and reusable analysis—automatically generating read-only SQL, interactive charts, personal dashboards, and shareable analysis reports.
 
 ---
 
-## 界面预览
+## Screenshots
 
-![DataChat 对话式分析与图表](docs/images/chat-analysis.png)
+![DataChat Conversational Analysis and Charts](docs/images/chat-analysis.png)
 
 <table>
   <tr>
     <td align="center" width="33%">
-      <img src="docs/images/login.png" alt="登录页" />
+      <img src="docs/images/login.png" alt="Login Page" />
       <br />
-      <sub><b>登录页</b></sub>
+      <sub><b>Login</b></sub>
     </td>
     <td align="center" width="33%">
-      <img src="docs/images/file-analysis.png" alt="Excel / CSV 文件分析" />
+      <img src="docs/images/file-analysis.png" alt="Excel / CSV File Analysis" />
       <br />
-      <sub><b>Excel / CSV 即席分析</b></sub>
+      <sub><b>Ad-Hoc Excel / CSV Analysis</b></sub>
     </td>
     <td align="center" width="33%">
-      <img src="docs/images/datasources.png" alt="数据源管理" />
+      <img src="docs/images/datasources.png" alt="Datasource Management" />
       <br />
-      <sub><b>数据源与只读管理</b></sub>
+      <sub><b>Datasources & Read-Only Governance</b></sub>
     </td>
   </tr>
 </table>
 
 ---
 
-## 核心特性
+## Key Features
 
-- **双层只读 NL2SQL 对话**：基于 Pi Agent 运行时，通过 `db_schema` / `db_query` / `db_explain` 探索表结构并生成查询；AST + 执行器双层只读守卫，拒绝任何写操作与危险函数。
-- **Excel / CSV 即席与可复用数据集**：新建对话即可拖拽上传 `.xlsx` / `.csv`（自动编码识别、表头行调整、多表追加 `JOIN`），并支持一键保存为个人可复用数据集随时开启新对话。
-- **轻量语义层与越用越准飞轮**：按数据源维护业务指标口径（公式、同义词、默认过滤条件）、标准表关联与 **Few-Shot 验证 SQL 示例库**；支持在后台集中查看用户点赞/点踩的问答反馈及历史 SQL，一键纠错沉淀为 Few-Shot 示例或指标，每轮按提问自动召回注入并与行级数据权限联动过滤。
-- **个人数据看板与分享**：支持将任意对话图表固定至个人看板，自由切换单/双栏布局、排序重命名，查看/编辑底层只读 SQL（经守卫校验后即时重绘），支持手动一键刷新与 **Cron 定时自动刷新**（严格以所有者最新权限与行级数据范围执行），并支持生成无 SQL 泄露的只读公开分享链接（受行级数据权限门禁保护）。
-- **多数据源插件标准（`@datachat/datasource-sdk`）**：内置 MySQL / PostgreSQL，提供标准驱动插件协议与一致性测试套件；支持在管理后台 **离线上传 `.mjs` / `.zip` / `.tgz` 驱动包热加载**（无需重启），或通过 `DATASOURCE_PLUGINS` 环境变量显式加载。
-- **交互式可视化与报告分享**：ECharts 图表支持前端免 LLM 切换柱/线/面积/饼图、明细表切换与列排序、**点击数据点或明细行一键回填下钻追问**、PNG/CSV/Excel 导出、Mermaid 结构图、对话 Markdown 导出与历史消息编辑重发、分析报告在线编辑与公开分享。
-- **企业级权限与治理**：RBAC 功能权限与数据源授权、部门树与行级数据过滤（支持历史结果快照鉴权）、完整查询与管理审计、运行指标、数据保留清理与一键备份恢复。
-- **可扩展 AI 生态**：动态多模型服务管理（OpenAI-compatible / Anthropic Messages）、全局与数据源级 Skills、MCP 工具接入（`stdio` / `http`）、跨会话用户记忆与 Cron 定时任务。
+- **Dual-Layer Read-Only NL2SQL Chat**: Powered by the Pi Agent runtime, exploring schemas and generating queries via `db_schema` / `db_query` / `db_explain`, enforced by both an AST guard and an executor-level read-only guard that block any write operations or dangerous functions.
+- **Ad-Hoc & Reusable Excel / CSV Datasets**: Drag and drop `.xlsx` / `.csv` files directly in a new chat (with automatic encoding detection, header row adjustment, and multi-table `JOIN` appending), and save them with one click as personal reusable datasets for future conversations.
+- **Lightweight Semantic Layer & Feedback Flywheel**: Maintain per-datasource business metric definitions (formulas, synonyms, default filters), standard table joins, and a **validated Few-Shot SQL example library**. Review thumbs-up/down Q&A feedback and historical SQL in the admin console, correct and promote them into Few-Shot examples or metrics with one click, and automatically recall and inject relevant context per turn with row-level data scope filtering.
+- **Personal Dashboards & Sharing**: Pin any conversation chart to a personal dashboard, switch freely between 1- and 2-column layouts, reorder and rename cards, inspect/edit the underlying read-only SQL (re-rendered immediately after passing the guard), trigger one-click manual refreshes or **Cron-scheduled auto-refreshes** (strictly executed under the owner's latest permissions and row-level data scope), and generate read-only public share links without leaking SQL (protected by row-level data scope gates).
+- **Pluggable Datasource Ecosystem (`@datachat/datasource-sdk`)**: Ships with built-in MySQL / PostgreSQL drivers and a standard driver plugin protocol with a conformance test suite; supports **offline hot-uploading `.mjs` / `.zip` / `.tgz` driver packages** via the admin console (zero restart required), or explicit loading via the `DATASOURCE_PLUGINS` environment variable.
+- **Interactive Visualization & Report Sharing**: ECharts visualizations support client-side switching between bar, line, area, and pie charts without calling an LLM, detail table toggling and column sorting, **clicking data points or table rows to prefill drill-down follow-up questions**, PNG/CSV/Excel export, Mermaid diagrams, conversation Markdown export, editing/resending historical messages, and online editing and public sharing of analysis reports.
+- **Enterprise Permissions & Governance**: RBAC feature permissions and datasource access grants, department tree and row-level data filtering (including snapshot authorization for historical results), full query and admin audit logs, runtime metrics, data retention cleanup, and one-click backup/restore.
+- **Extensible AI Ecosystem**: Dynamic multi-model provider management (OpenAI-compatible / Anthropic Messages), global and datasource-scoped Skills, MCP tool integration (`stdio` / `http`), cross-session user memory, and Cron scheduled tasks.
 
 ---
 
-## 技术栈与目录结构
+## Tech Stack & Project Structure
 
-- **后端**：Node.js ≥ 22.9、Fastify、SQLite（Drizzle ORM）、Pi Coding Agent SDK
-- **前端**：React 19、TypeScript、Vite、Tailwind CSS、TanStack Query、ECharts、Mermaid
-- **包管理**：pnpm Monorepo
+- **Backend**: Node.js ≥ 22.9, Fastify, SQLite (Drizzle ORM), Pi Coding Agent SDK
+- **Frontend**: React 19, TypeScript, Vite, Tailwind CSS, TanStack Query, ECharts, Mermaid
+- **Package Management**: pnpm Monorepo
 
 ```text
 ├── apps/
-│   ├── server/          # Fastify API、Agent 运行时、SQL 守卫/执行器、Drizzle 迁移
-│   └── web/             # React 19 + Vite 前端应用
+│   ├── server/          # Fastify API, Agent runtime, SQL guard/executor, Drizzle migrations
+│   └── web/             # React 19 + Vite frontend application
 ├── packages/
-│   ├── datasource-sdk/  # 多数据源驱动插件标准协议（@datachat/datasource-sdk）
-│   └── shared/          # 前后端共享类型与 Zod 校验契约
+│   ├── datasource-sdk/  # Standard multi-datasource driver plugin protocol (@datachat/datasource-sdk)
+│   └── shared/          # Shared TypeScript types and Zod validation contracts
 ├── examples/
-│   ├── driver-clickhouse/  # 零依赖 ClickHouse HTTP 参考插件（可直接后台离线上传）
-│   └── driver-trino/       # 零依赖 Trino HTTP 参考插件（可直接后台离线上传）
-├── agent/               # 系统提示词与内置分析/方言技能模板
-├── evals/nl2sql/        # NL2SQL 金标评测集与评分器
-├── deploy/              # Dockerfile、Nginx 配置、Demo 初始化脚本与环境变量模板
-└── docs/                # 运维指南、插件开发指南、编码规范与子系统架构参考
+│   ├── driver-clickhouse/  # Zero-dependency ClickHouse HTTP reference plugin (ready for offline admin upload)
+│   └── driver-trino/       # Zero-dependency Trino HTTP reference plugin (ready for offline admin upload)
+├── agent/               # System prompts and built-in analysis/SQL dialect skill templates
+├── evals/nl2sql/        # NL2SQL golden benchmark set and evaluator
+├── deploy/              # Dockerfiles, Nginx config, Demo seed scripts, and env templates
+└── docs/                # Operations guide, plugin dev guide, code standards, and subsystem references
 ```
 
 ---
 
-## 快速开始
+## Quick Start
 
-### 1. Docker 预构建镜像极速启动（推荐，无需克隆源码）
+### 1. Pre-built Docker Images (Recommended — No Clone Required)
 
-已发布 `linux/amd64` 与 `linux/arm64` 多架构官方镜像，直接拉取即可运行：
+Official multi-arch images for `linux/amd64` and `linux/arm64` are published and ready to pull:
 
-| 镜像源 | Server 镜像 | Web 镜像 | Sandbox 镜像（可选） |
+| Registry | Server Image | Web Image | Sandbox Image (Optional) |
 | --- | --- | --- | --- |
-| **Docker Hub（默认）** | `fxuing/datachat-server:latest` | `fxuing/datachat-web:latest` | `fxuing/datachat-sandbox:latest` |
+| **Docker Hub (Default)** | `fxuing/datachat-server:latest` | `fxuing/datachat-web:latest` | `fxuing/datachat-sandbox:latest` |
 | **GitHub Container Registry** | `ghcr.io/fxuing/datachat-server:latest` | `ghcr.io/fxuing/datachat-web:latest` | `ghcr.io/fxuing/datachat-sandbox:latest` |
 
 ```bash
@@ -88,91 +90,93 @@ mkdir datachat && cd datachat
 curl -fsSLO https://raw.githubusercontent.com/Fxuing/datachat/main/docker-compose.yml
 curl -fsSL https://raw.githubusercontent.com/Fxuing/datachat/main/deploy/env.example -o .env
 
-# 1. 编辑 .env：填写 APP_SECRET（>=32 字符，可用 openssl rand -hex 32 生成）和 ADMIN_PASSWORD（>=8 字符）
-#    如需改用 GHCR，将 IMAGE_PREFIX 改为 ghcr.io/fxuing/
-#    如需开启隔离 Python 代码分析 / 技能脚本沙盒，在 .env 中设置：
+# 1. Edit .env: set APP_SECRET (>=32 chars, e.g. `openssl rand -hex 32`) and ADMIN_PASSWORD (>=8 chars)
+#    To use GHCR instead of Docker Hub, set IMAGE_PREFIX=ghcr.io/fxuing/
+#    To enable the isolated Python code-analysis / skill-script sandbox, set in .env:
 #      COMPOSE_PROFILES=sandbox
-#      CODE_ANALYSIS_ENABLED=true   # 按需可同时设置 SKILL_SCRIPTS_ENABLED=true
-# 2. 启动服务（默认映射 http://localhost:5173）
+#      CODE_ANALYSIS_ENABLED=true   # optionally set SKILL_SCRIPTS_ENABLED=true as well
+# 2. Start services (mapped to http://localhost:5173 by default)
 docker compose up -d
 ```
 
-打开浏览器访问 `http://localhost:5173`，使用 `ADMIN_USERNAME` / `ADMIN_PASSWORD` 登录；如需升级版本，执行 `docker compose pull && docker compose up -d` 即可（数据持久化在 `datachat-data` 卷中）。
+Open `http://localhost:5173` in your browser and sign in with `ADMIN_USERNAME` / `ADMIN_PASSWORD`. To upgrade later, run `docker compose pull && docker compose up -d` (data is persisted in the `datachat-data` volume).
 
-完整环境变量、离线镜像导入、备份恢复及从源码构建（`docker compose up -d --build`）请参考 [部署、配置与运维指南](docs/operations.md)。
+For the full environment variable reference, offline image loading, backup/restore, and building from source (`docker compose up -d --build`), see the [Deployment, Configuration & Operations Guide](docs/operations.md).
 
-### 2. 一键 Demo 沙箱（含只读 PostgreSQL 示例库 + 语义层 + 示例看板）
+### 2. One-Command Demo Sandbox (Read-Only PostgreSQL + Semantic Layer + Sample Dashboard)
 
-适合 1 分钟快速体验完整流程（仅限本地评估使用）：
+Ideal for trying out the end-to-end workflow in 1 minute (for local evaluation only):
 
 ```bash
 git clone https://github.com/Fxuing/datachat.git && cd datachat
 
-# 启动 Demo PostgreSQL + DataChat 服务端与前端（默认直接拉取预构建镜像；改过源码可加 --build）
+# Start Demo PostgreSQL + DataChat server & web (pulls pre-built images by default; add --build if source was modified)
 docker compose -f docker-compose.demo.yml up -d
 
-# 注入示例数据源、3 条业务指标、3 条表关联和 1 个可刷新示例看板
+# Seed the sample datasource, 3 business metrics, 3 table joins, and 1 refreshable sample dashboard
 docker compose -f docker-compose.demo.yml exec server node apps/server/dist/cli/seed-demo.js
 ```
 
-打开 `http://localhost:5173`，使用默认 Demo 账号 `admin` / `datachat-demo` 登录：
-- 可直接进入 **「数据看板」** 点击卡片右上角 **「刷新」** 验证实时只读 SQL 重跑；
-- 在 **「设置 → 模型服务」** 填入任意 OpenAI 兼容或 Anthropic API Key 后，即可对「电商示例库（Demo）」直接对话提问。
+Open `http://localhost:5173` and sign in with the default demo account `admin` / `datachat-demo`:
+- Go directly to **Dashboards** and click **Refresh** in the top-right corner of a card to verify live read-only SQL re-execution.
+- Add any OpenAI-compatible or Anthropic API key under **Settings → Model Providers** to start chatting directly against the seeded e-commerce demo database.
 
-### 3. 本地开发
+### 3. Local Development
 
-**环境要求**：Node.js ≥ 22.9、pnpm 10（`corepack enable`）。
+**Prerequisites**: Node.js ≥ 22.9, pnpm 10 (`corepack enable`).
 
 ```bash
 pnpm install
 pnpm -r build
-cp .env.example .env   # 填写 APP_SECRET（>=32 字符）和 ADMIN_PASSWORD（>=8 字符）
+cp .env.example .env   # Set APP_SECRET (>=32 chars) and ADMIN_PASSWORD (>=8 chars)
 pnpm dev
 ```
 
-默认访问地址：前端 `http://localhost:5173`，后端 API `http://localhost:8080`。
+Default URLs: frontend at `http://localhost:5173`, backend API at `http://localhost:8080`.
 
 ---
 
-## 数据源驱动插件生态
+## Datasource Driver Plugin Ecosystem
 
-DataChat 内置 **MySQL** 和 **PostgreSQL**，其他数据库可通过标准协议包 `@datachat/datasource-sdk` 无侵入扩展（所有插件 SQL 均强制经过核心 AST 只读守卫）：
+DataChat includes built-in support for **MySQL** and **PostgreSQL**, and supports non-intrusive extensions for other databases via the `@datachat/datasource-sdk` protocol (all plugin SQL is strictly validated by the core AST read-only guard):
 
-| 驱动 | 类型 | 位置 / 说明 |
+| Driver | Type | Location / Notes |
 | --- | --- | --- |
-| **MySQL** | 内置 | 核心默认支持（含只读检测、`EXPLAIN`、行级权限） |
-| **PostgreSQL** | 内置 | 核心默认支持（含只读检测、`EXPLAIN`、行级权限） |
-| **ClickHouse** | 参考插件 | [`examples/driver-clickhouse/`](examples/driver-clickhouse/)（零依赖 HTTP `.mjs`，支持后台直接离线上传） |
-| **Trino** | 参考插件 | [`examples/driver-trino/`](examples/driver-trino/)（零依赖 HTTP `.mjs`，支持 Hive/Iceberg 联邦查询） |
+| **MySQL** | Built-in | Core support (read-only checks, `EXPLAIN`, row-level permissions) |
+| **PostgreSQL** | Built-in | Core support (read-only checks, `EXPLAIN`, row-level permissions) |
+| **ClickHouse** | Reference Plugin | [`examples/driver-clickhouse/`](examples/driver-clickhouse/) (zero-dependency HTTP `.mjs`, supports direct offline upload in admin) |
+| **Trino** | Reference Plugin | [`examples/driver-trino/`](examples/driver-trino/) (zero-dependency HTTP `.mjs`, supports Hive/Iceberg federated queries) |
 
-编写或接入你自己的数据源驱动（如 StarRocks、Doris、SQL Server、Oracle、DuckDB 等），请阅读 [数据源驱动插件开发指南](docs/datasource-plugin-guide.md)。
+To build or integrate your own datasource driver (e.g., StarRocks, Doris, SQL Server, Oracle, DuckDB), see the [Datasource Driver Plugin Development Guide](docs/datasource-plugin-guide.md).
 
 ---
 
-## 常用命令
+## Common Commands
 
 ```bash
-pnpm dev                          # 同时启动 server 与 web 开发服务
-pnpm verify                       # 全量门禁：lint + typecheck + 服务端/SDK/共享测试 + Web 测试 + 构建
-pnpm test                         # 运行服务端、SDK 与共享包单元测试（内存 SQLite，无需外部库）
-pnpm --filter @datachat/web test  # 运行前端组件测试
-pnpm demo:seed                    # 向本地 SQLite 注入 Demo 数据源、语义层与示例看板
-pnpm eval:nl2sql                  # 运行 NL2SQL 金标评测集（需 Docker 或测试库）
-pnpm ops:backup                   # 备份本地 SQLite、artifact、会话与已上传插件
+pnpm dev                          # Start both server and web dev servers
+pnpm verify                       # Full verification gate: lint + typecheck + server/SDK/shared tests + web tests + build
+pnpm test                         # Run server, SDK, and shared unit tests (in-memory SQLite, no external DB required)
+pnpm --filter @datachat/web test  # Run frontend component tests
+pnpm demo:seed                    # Seed local SQLite with demo datasource, semantic layer, and sample dashboard
+pnpm eval:nl2sql                  # Run NL2SQL golden benchmark suite (requires Docker or test DB)
+pnpm ops:backup                   # Back up local SQLite, artifacts, sessions, and uploaded plugins
 ```
 
 ---
 
-## 文档导航
+## Documentation
 
-- [部署、配置与运维指南](docs/operations.md)：环境变量全表、Docker 部署与自动发版、权限与数据范围、记忆/定时任务、备份恢复、NL2SQL 评测
-- [开放平台接入指南](docs/open-platform-guide.md)：API Key、结构化问答/报告 API、行级权限透传、远程 MCP Server、Webhook 验签与在线文档 `/open-docs`
-- [数据源驱动插件开发指南](docs/datasource-plugin-guide.md)：`@datachat/datasource-sdk` 协议、一致性测试、离线上传与环境变量加载
-- [子系统设计参考](docs/subsystems/README.md)：运行时、SQL 与 Artifact、认证权限、行级数据范围、聊天界面等模块契约
-- [编码规范](docs/code-standards.md) · [开发入口](AGENTS.md) · [事故教训记录](LESSONS.md)
+> Note: Detailed guides and internal subsystem architecture docs are currently written in Chinese.
+
+- [Deployment, Configuration & Operations Guide](docs/operations.md): Full env var table, Docker deployment & CI releases, permissions & data scope, memory/scheduled tasks, backup/restore, NL2SQL evaluation
+- [Open Platform Integration Guide](docs/open-platform-guide.md): API Keys, structured Q&A/report APIs, row-level identity passthrough, remote MCP Server, Webhook signature verification, and online docs at `/open-docs`
+- [Datasource Driver Plugin Development Guide](docs/datasource-plugin-guide.md): `@datachat/datasource-sdk` protocol, conformance tests, offline upload, and env-var loading
+- [Subsystem Design References](docs/subsystems/README.md): Module contracts for chat runtime, SQL & artifacts, auth & permissions, row-level data scope, chat UI, and more
+- [Code Standards](docs/code-standards.md) · [Agent Entry](AGENTS.md) · [Lessons Learned](LESSONS.md)
 
 ---
 
-## 开源协议
+## License
 
-本项目基于 [MIT License](LICENSE) 开源。
+Released under the [MIT License](LICENSE).
