@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { DatasourceInput } from "@datachat/shared";
 import { CheckCircle2, Plug, Plus, ShieldAlert } from "lucide-react";
@@ -260,7 +260,15 @@ export default function DatasourcesPage() {
               </div>
             ) : datasources.length === 0 ? (
               <div className="px-4 py-10 text-center text-sm text-muted">
-                还没有数据源，点击右上角新建。
+                <p>还没有数据源，点击右上角新建。</p>
+                <Link
+                  to="/guide/admin-onboarding"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-2 inline-flex items-center text-xs font-medium text-brandtext hover:underline"
+                >
+                  查看 5 步上线配置指南
+                </Link>
               </div>
             ) : (
               <table className="w-full min-w-[960px] text-left text-sm">

@@ -674,6 +674,34 @@ export default function ChatPage() {
     navigate(location.pathname, { replace: true, state: null });
   }, [conversationId, location.pathname, location.state, navigate]);
 
+  // Guide examples and action links can navigate to /chat with a draft prompt
+  // and/or preferred new-chat mode without auto-submitting.
+  useEffect(() => {
+    if (conversationId) return;
+    const state = location.state as {
+      draftPrompt?: unknown;
+      chatMode?: unknown;
+    } | null;
+    if (!state) return;
+    const nextMode =
+      state.chatMode === "file" || state.chatMode === "datasource"
+        ? state.chatMode
+        : null;
+    const nextPrompt =
+      typeof state.draftPrompt === "string" && state.draftPrompt.trim().length > 0
+        ? state.draftPrompt
+        : null;
+    if (!nextMode && !nextPrompt) return;
+    if (nextMode) {
+      setDraftMode(nextMode);
+    }
+    if (nextPrompt) {
+      draftSeqRef.current += 1;
+      setComposerDraft({ id: draftSeqRef.current, text: nextPrompt });
+    }
+    navigate(location.pathname, { replace: true, state: null });
+  }, [conversationId, location.pathname, location.state, navigate]);
+
   const availableDatasources = useMemo(
     () => datasourcesQuery.data?.datasources ?? [],
     [datasourcesQuery.data],

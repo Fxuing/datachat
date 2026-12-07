@@ -144,13 +144,15 @@ function stubFetch(permissions: Permission[]) {
   return fetchMock;
 }
 
-function renderChatPage(initialPath = "/chat/c-1") {
+function renderChatPage(
+  initialEntry: string | { pathname: string; state?: unknown } = "/chat/c-1",
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={[initialPath]}>
+      <MemoryRouter initialEntries={[initialEntry]}>
         <Routes>
           <Route path="/chat" element={<ChatPage />} />
           <Route path="/chat/:conversationId" element={<ChatPage />} />
@@ -1170,5 +1172,88 @@ describe("ChatPage data catalog and dynamic starters", () => {
         expect.objectContaining({ method: "POST" }),
       );
     });
+  });
+
+  it("prefills composer draft and switches new-chat mode from location.state without auto-sending", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+      if (url === "/api/auth/me" && method === "GET") {
+        return jsonResponse({ user, permissions: FUNCTIONAL_PERMISSIONS, roles: [] });
+      }
+      if (url === "/api/notifications" && method === "GET") {
+        return jsonResponse({ notifications: [], unread: 0 });
+      }
+      if (url.startsWith("/api/conversations") && method === "GET") {
+        return jsonResponse({ items: [], nextCursor: null });
+      }
+      if (url === "/api/datasources" && method === "GET") {
+        return jsonResponse({ datasources: [datasource] });
+      }
+      if (url === "/api/datasources/ds-1/catalog" && method === "GET") {
+        return jsonResponse({
+          datasourceId: "ds-1",
+          refreshedAt: null,
+          stale: false,
+          tableCount: 0,
+          scopeNotice: null,
+          metrics: [],
+          relations: [],
+          starterQuestions: [],
+        });
+      }
+      if (url === "/api/datasources/ds-1/skills" && method === "GET") {
+        return jsonResponse({ skills: [] });
+      }
+      if (url === "/api/skills/global" && method === "GET") {
+        return jsonResponse({ skills: [] });
+      }
+      if (url === "/api/files/datasets" && method === "GET") {
+        return jsonResponse({ datasets: [] });
+      }
+      if (url === "/api/models" && method === "GET") {
+        return jsonResponse({
+          configured: true,
+          defaultId: "siliconflow::deepseek",
+          models: [
+            {
+              id: "siliconflow::deepseek",
+              modelId: "deepseek",
+              providerId: "siliconflow",
+              providerName: "SiliconFlow",
+              name: "DeepSeek",
+              contextWindow: 128000,
+              maxTokens: 8192,
+              vision: false,
+            },
+          ],
+        });
+      }
+      throw new Error(`unexpected request: ${method} ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderChatPage({
+      pathname: "/chat",
+      state: {
+        draftPrompt: "先检查已上传表格的列名和缺失值",
+        chatMode: "file",
+      },
+    });
+
+    const composer = await screen.findByRole("textbox", { name: "输入问题" });
+    await waitFor(() => {
+      expect(composer).toHaveValue("先检查已上传表格的列名和缺失值");
+    });
+
+    expect(screen.getByRole("tab", { name: "Excel / CSV 文件" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    const postCalls = fetchMock.mock.calls.filter(
+      ([, init]) => (init?.method ?? "GET") === "POST",
+    );
+    expect(postCalls).toHaveLength(0);
   });
 });

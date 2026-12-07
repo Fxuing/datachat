@@ -463,6 +463,19 @@ function EmptyChat({
             ? "正在发送…"
             : "正在创建会话…"
           : "点击示例会直接开始对话，也可以在下方输入框提问"}
+        {!starting ? (
+          <>
+            {" · "}
+            <Link
+              to={isFileMode ? "/guide/excel-csv-analysis" : "/guide/first-query"}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-medium text-brandtext hover:underline"
+            >
+              查看使用指南
+            </Link>
+          </>
+        ) : null}
       </p>
     </div>
   );

@@ -36,6 +36,7 @@ const OpsPage = lazy(() => import("./pages/admin/OpsPage"));
 const ScheduledTasksPage = lazy(() => import("./pages/ScheduledTasksPage"));
 const MemoryPage = lazy(() => import("./pages/MemoryPage"));
 const DashboardsPage = lazy(() => import("./pages/DashboardsPage"));
+const GuidePage = lazy(() => import("./pages/GuidePage"));
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const meQuery = useQuery({
@@ -135,6 +136,22 @@ function AppRoutes() {
           element={
             <RequireAuth>
               <MemoryPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/guide"
+          element={
+            <RequireAuth>
+              <GuidePage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/guide/:slug"
+          element={
+            <RequireAuth>
+              <GuidePage />
             </RequireAuth>
           }
         />

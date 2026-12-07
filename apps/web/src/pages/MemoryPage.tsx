@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Brain, Filter, Pencil, Plus, Search, Star, Trash2, X } from "lucide-react";
+import { Link } from "react-router-dom";
 import {
   clearMemories,
   createMemory,
@@ -323,6 +324,16 @@ export default function MemoryPage() {
             <p className="mt-1 text-[12px] text-muted">
               你可以在对话里说“记住：金额按万元展示”，或在这里手动添加。
             </p>
+            {!debouncedQuery && kind === "all" && scope === "all" ? (
+              <Link
+                to="/guide/memory-skills"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-3 inline-flex items-center text-xs font-medium text-brandtext hover:underline"
+              >
+                了解记忆用法
+              </Link>
+            ) : null}
           </div>
         ) : (
           <div className="mt-4 grid gap-3">

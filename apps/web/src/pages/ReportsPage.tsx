@@ -343,12 +343,22 @@ export default function ReportsPage() {
                       重置筛选
                     </Button>
                   ) : (
-                    <Link
-                      to="/chat"
-                      className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-surface px-3 text-xs font-medium text-inksoft transition-colors hover:border-linestrong hover:bg-subtle"
-                    >
-                      去对话分析
-                    </Link>
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      <Link
+                        to="/chat"
+                        className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-surface px-3 text-xs font-medium text-inksoft transition-colors hover:border-linestrong hover:bg-subtle"
+                      >
+                        去对话分析
+                      </Link>
+                      <Link
+                        to="/guide/reports-export"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-medium text-brandtext transition-colors hover:bg-brandsoft"
+                      >
+                        查看报告与分享指引
+                      </Link>
+                    </div>
                   )}
                 </div>
               ) : (

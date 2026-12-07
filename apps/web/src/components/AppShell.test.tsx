@@ -14,7 +14,7 @@ const user: SessionUser = {
   status: "active",
 };
 
-function renderShell(options?: { withTopbar?: boolean }) {
+function renderShell(options?: { withTopbar?: boolean; initialEntry?: string }) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async () => new Response(JSON.stringify({ notifications: [], unread: 0 }))),
@@ -24,7 +24,7 @@ function renderShell(options?: { withTopbar?: boolean }) {
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={["/chat"]}>
+      <MemoryRouter initialEntries={[options?.initialEntry ?? "/chat"]}>
         <AppShell
           user={user}
           sidebar={<div>会话侧栏</div>}
@@ -78,5 +78,15 @@ describe("AppShell desktop sidebar collapse", () => {
     expect(container.querySelector("aside")).toHaveAttribute("data-collapsed", "true");
     await browser.click(screen.getByRole("button", { name: "展开侧边栏" }));
     expect(container.querySelector("aside")).toHaveAttribute("data-collapsed", "false");
+  });
+
+  it("renders the guide link in the sidebar opening in a new tab and marks it active on /guide", () => {
+    renderShell({ initialEntry: "/guide" });
+
+    const guideLink = screen.getByRole("link", { name: "使用指南" });
+    expect(guideLink).toHaveAttribute("href", "/guide");
+    expect(guideLink).toHaveAttribute("target", "_blank");
+    expect(guideLink).toHaveAttribute("rel", "noopener noreferrer");
+    expect(guideLink).toHaveAttribute("aria-current", "page");
   });
 });

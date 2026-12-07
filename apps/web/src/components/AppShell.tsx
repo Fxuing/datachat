@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
+  BookOpen,
   Brain,
   Clock,
   FileText,
@@ -203,6 +204,21 @@ export function AppShell({
         >
           <Brain className="h-4 w-4 shrink-0" />
           我的记忆
+        </Link>
+        <Link
+          to="/guide"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-current={location.pathname.startsWith("/guide") ? "page" : undefined}
+          className={cn(
+            "flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-[13px] transition-colors",
+            location.pathname.startsWith("/guide")
+              ? "bg-brandsoft font-medium text-brandtext"
+              : "text-inksoft hover:bg-subtle hover:text-ink",
+          )}
+        >
+          <BookOpen className="h-4 w-4 shrink-0" />
+          使用指南
         </Link>
       </nav>
 

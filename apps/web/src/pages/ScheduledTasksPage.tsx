@@ -226,6 +226,14 @@ export default function ScheduledTasksPage() {
               <p className="mt-1 text-[12px] text-muted">
                 创建一个任务，让常用问题每天/每周自动生成报告。
               </p>
+              <Link
+                to="/guide/scheduled-tasks"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-3 inline-flex items-center text-xs font-medium text-brandtext hover:underline"
+              >
+                查看定时任务指引
+              </Link>
             </div>
           ) : (
             <div className="mt-5 overflow-hidden rounded-xl border border-line bg-surface">

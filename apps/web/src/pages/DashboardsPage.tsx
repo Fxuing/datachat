@@ -682,16 +682,26 @@ export default function DashboardsPage() {
                   你可以先创建一个看板，或者在任意对话生成的图表卡片右上角点击「固定」，把常用指标图表沉淀到这里随时刷新看数。
                 </p>
               </div>
-              <Button
-                size="sm"
-                onClick={() => {
-                  saveMetaMutation.reset();
-                  setMetaModal({ mode: "new", item: null });
-                }}
-              >
-                <Plus className="h-3.5 w-3.5" />
-                新建第一个看板
-              </Button>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    saveMetaMutation.reset();
+                    setMetaModal({ mode: "new", item: null });
+                  }}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  新建第一个看板
+                </Button>
+                <Link
+                  to="/guide/dashboards"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-line bg-surface px-3 text-xs font-medium text-inksoft transition-colors hover:border-linestrong hover:bg-subtle"
+                >
+                  查看看板指引
+                </Link>
+              </div>
             </div>
           ) : detailQuery.isPending ? (
             <PageSpinner label="加载看板卡片…" />
