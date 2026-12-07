@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { THINKING_LEVELS } from "@datachat/shared";
 import type { FastifyInstance } from "fastify";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { z } from "zod";
@@ -57,7 +58,6 @@ export interface FileDatasetRouteOptions {
 }
 
 const MAX_DATASETS_PER_USER = 50;
-const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 
 const idParamsSchema = z.object({ id: z.string().uuid() });
 const conversationIdParamsSchema = z.object({ conversationId: z.string().uuid() });

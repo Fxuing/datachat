@@ -14,6 +14,7 @@ import {
   listConversationFileTables,
   type FileColumnFormatHint,
 } from "../../db/repositories/conversation-files.js";
+import { listConversationAttachments } from "../../db/repositories/conversation-attachments.js";
 import {
   authorizeDatasourceAccess,
   authorizeFileConversationAccess,
@@ -227,6 +228,18 @@ export function createDbSchemaTool(ctx: AgentToolContext): ToolDefinition<typeof
         }
         const snapshot = buildFileSnapshot(ctx);
         if (snapshot.tables.length === 0) {
+          const attachments = listConversationAttachments(ctx.db, ctx.conversationId);
+          if (attachments.length > 0) {
+            return textResult(
+              safeJsonStringify({
+                tables: [],
+                truncated: false,
+                attachmentCount: attachments.length,
+                note: "当前会话为文档/图片附件会话（无关系型数据表），请使用 list_attachments、read_attachment、search_attachment 或 inspect_attachment_image 分析附件内容。",
+              }),
+              { tableCount: 0, returned: 0, truncated: false },
+            );
+          }
           return errorResult<DbSchemaDetails>(
             "SCHEMA_UNAVAILABLE",
             "当前会话还没有导入可用的数据表，请先上传 Excel 或 CSV 文件。",

@@ -65,4 +65,103 @@ describe("ModelPicker", () => {
     await browser.click(screen.getByRole("button", { name: "高" }));
     expect(onThinkingChange).toHaveBeenCalledWith("high");
   });
+
+  it("shows only the selected model's supported thinking levels", async () => {
+    const scopedModels: ChatModelInfo[] = [
+      {
+        ...models[0]!,
+        id: "local::Qwen/Qwen4-35B-A3B-FP8",
+        modelId: "Qwen/Qwen4-35B-A3B-FP8",
+        name: "Qwen4-35B-A3B-FP8",
+        reasoning: true,
+        thinkingLevels: ["off", "low", "medium", "high"],
+      },
+      {
+        ...models[1]!,
+        id: "openai::gpt-4o",
+        modelId: "gpt-4o",
+        name: "GPT-4o",
+        reasoning: false,
+        thinkingLevels: ["off"],
+      },
+    ];
+    const browser = userEvent.setup();
+    render(
+      <ModelPicker
+        models={scopedModels}
+        modelId="local::Qwen/Qwen4-35B-A3B-FP8"
+        thinkingLevel="xhigh"
+        disabled={false}
+        onModelChange={() => undefined}
+        onThinkingChange={() => undefined}
+      />,
+    );
+
+    // Unsupported "xhigh" clamps to "high" in the trigger label.
+    expect(
+      screen.getByRole("button", { name: "选择模型与思考等级" }),
+    ).toHaveTextContent("Qwen4-35B-A3B-FP8 · 高");
+
+    await browser.click(screen.getByRole("button", { name: "选择模型与思考等级" }));
+    expect(screen.getByRole("button", { name: "关闭" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "低" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "中" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "高" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "极简" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "极高" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "最大" })).not.toBeInTheDocument();
+  });
+
+  it("hides thinking buttons and omits thinking label for non-reasoning models", async () => {
+    const nonReasoningModels: ChatModelInfo[] = [
+      {
+        ...models[0]!,
+        id: "openai::gpt-4o",
+        modelId: "gpt-4o",
+        name: "GPT-4o",
+        reasoning: false,
+        thinkingLevels: ["off"],
+      },
+    ];
+    const browser = userEvent.setup();
+    render(
+      <ModelPicker
+        models={nonReasoningModels}
+        modelId="openai::gpt-4o"
+        thinkingLevel="high"
+        disabled={false}
+        onModelChange={() => undefined}
+        onThinkingChange={() => undefined}
+      />,
+    );
+
+    const trigger = screen.getByRole("button", { name: "选择模型与思考等级" });
+    expect(trigger).toHaveTextContent("GPT-4o");
+    expect(trigger).not.toHaveTextContent("·");
+
+    await browser.click(trigger);
+    expect(screen.getByText("当前模型不支持思考档位")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "高" })).not.toBeInTheDocument();
+  });
+
+  it("shows a vision badge for multimodal models", async () => {
+    const visionModels: ChatModelInfo[] = [
+      { ...models[0]!, vision: true },
+      { ...models[1]!, vision: false },
+    ];
+    const browser = userEvent.setup();
+    render(
+      <ModelPicker
+        models={visionModels}
+        modelId={models[0]!.id}
+        thinkingLevel="off"
+        disabled={false}
+        onModelChange={() => undefined}
+        onThinkingChange={() => undefined}
+      />,
+    );
+
+    await browser.click(screen.getByRole("button", { name: "选择模型与思考等级" }));
+    expect(screen.getAllByLabelText("支持视觉")).toHaveLength(1);
+  });
 });

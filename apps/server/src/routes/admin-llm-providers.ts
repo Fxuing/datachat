@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { THINKING_LEVELS } from "@datachat/shared";
 import type { AppConfig } from "../config.js";
 import type { Db } from "../db/client.js";
 import {
@@ -25,6 +26,12 @@ import {
   normalizeFetchedModels,
   normalizeSelectedModels,
 } from "../services/llm-catalog.js";
+import {
+  getBuiltinThinkingCatalog,
+  resolveModelThinkingCapabilities,
+  resolveModelVisionCapability,
+  type BuiltinThinkingCatalog,
+} from "../services/model-capabilities.js";
 
 const protocolSchema = z.enum(["openai-completions", "anthropic-messages"]);
 const modelInputSchema = z.object({
@@ -32,6 +39,9 @@ const modelInputSchema = z.object({
   name: z.string().trim().min(1).max(200).optional(),
   contextWindow: z.number().int().positive().optional(),
   maxTokens: z.number().int().positive().optional(),
+  reasoning: z.boolean().optional(),
+  thinkingLevels: z.array(z.enum(THINKING_LEVELS)).min(1).max(THINKING_LEVELS.length).optional(),
+  vision: z.boolean().optional(),
 });
 
 const createSchema = z.object({
@@ -67,7 +77,11 @@ export interface LlmProviderRoutesOptions {
   fetchImpl?: typeof fetch;
 }
 
-export function toPublicProvider(row: LlmProviderRow, config: AppConfig) {
+export function toPublicProvider(
+  row: LlmProviderRow,
+  config: AppConfig,
+  builtinCatalog?: BuiltinThinkingCatalog,
+) {
   return {
     id: row.id,
     name: row.name,
@@ -75,7 +89,16 @@ export function toPublicProvider(row: LlmProviderRow, config: AppConfig) {
     baseUrl: row.baseUrl,
     enabled: row.enabled === 1,
     maskedKey: maskApiKey(row.apiKeyCipher, config.appSecret),
-    models: parseProviderModels(row),
+    models: parseProviderModels(row).map((model) => {
+      const caps = resolveModelThinkingCapabilities(model, builtinCatalog);
+      const vision = resolveModelVisionCapability(model, builtinCatalog);
+      return {
+        ...model,
+        reasoning: caps.reasoning,
+        thinkingLevels: caps.thinkingLevels,
+        vision,
+      };
+    }),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -116,7 +139,13 @@ export async function fetchRemoteModels(input: {
     throw new Error(`上游返回 ${response.status}${body ? `：${body}` : ""}`);
   }
   const payload: unknown = await response.json();
-  const models = normalizeFetchedModels(payload, input.protocol, input.existing ?? []);
+  const builtinCatalog = await getBuiltinThinkingCatalog();
+  const models = normalizeFetchedModels(
+    payload,
+    input.protocol,
+    input.existing ?? [],
+    builtinCatalog,
+  );
   if (models.length === 0) throw new Error("上游没有返回任何模型");
   return models;
 }
@@ -132,8 +161,11 @@ export async function llmProviderRoutes(
     { preHandler: app.requirePermission("admin.settings") },
     async () => {
       const settings = effectiveSettings(opts.db, opts.config);
+      const builtinCatalog = await getBuiltinThinkingCatalog();
       return {
-        providers: listLlmProviders(opts.db).map((row) => toPublicProvider(row, opts.config)),
+        providers: listLlmProviders(opts.db).map((row) =>
+          toPublicProvider(row, opts.config, builtinCatalog),
+        ),
         defaultModelId: settings.defaultModelId,
       };
     },
@@ -204,8 +236,9 @@ export async function llmProviderRoutes(
         enabled: true,
         now,
       });
+      const builtinCatalog = await getBuiltinThinkingCatalog();
       opts.manager.invalidate();
-      return reply.code(201).send({ provider: toPublicProvider(row, opts.config) });
+      return reply.code(201).send({ provider: toPublicProvider(row, opts.config, builtinCatalog) });
     },
   );
 
@@ -235,8 +268,9 @@ export async function llmProviderRoutes(
       if (body.models !== undefined) patch.models = normalizeSelectedModels(body.models, protocol);
       if (body.enabled !== undefined) patch.enabled = body.enabled;
       const row = updateLlmProvider(opts.db, id, patch);
+      const builtinCatalog = await getBuiltinThinkingCatalog();
       opts.manager.invalidate();
-      return { provider: toPublicProvider(row!, opts.config) };
+      return { provider: toPublicProvider(row!, opts.config, builtinCatalog) };
     },
   );
 
@@ -264,8 +298,9 @@ export async function llmProviderRoutes(
           existing: parseProviderModels(existing),
         });
         const row = updateLlmProvider(opts.db, id, { models, now: Date.now() });
+        const builtinCatalog = await getBuiltinThinkingCatalog();
         opts.manager.invalidate();
-        return { provider: toPublicProvider(row!, opts.config) };
+        return { provider: toPublicProvider(row!, opts.config, builtinCatalog) };
       } catch (error) {
         return reply.code(400).send({
           error: {

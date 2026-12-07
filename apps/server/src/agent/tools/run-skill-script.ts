@@ -86,7 +86,9 @@ export function createRunSkillScriptTool(
       const skillName = (params.skill ?? "").trim();
       const rawScript = (params.script ?? "").trim();
       const inputItems = params.inputs ?? [];
-      const inputArtifactIds = inputItems.map((item) => item.artifactId);
+      const inputArtifactIds = inputItems
+        .map((item) => item.artifactId ?? (item.attachmentId ? `${item.attachmentId}:${item.tableId ?? "table_1"}` : ""))
+        .filter(Boolean);
 
       const writeAudit = (
         status: AuditStatus,

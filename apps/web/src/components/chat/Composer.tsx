@@ -1,13 +1,28 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { SendHorizontal, Sparkles, Square, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
+import { AlertTriangle, Eye, Loader2, Plus, SendHorizontal, Sparkles, Square, X } from "lucide-react";
 import { Button } from "../ui/button";
 import { Textarea } from "../ui/textarea";
 import { ModelPicker, type ModelPickerStatus } from "./ModelPicker";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
-import type { ChatModelInfo, ConversationSkill } from "../../lib/api";
+import {
+  attachmentImageUrl,
+  type ChatModelInfo,
+  type ConversationAttachmentSummary,
+  type ConversationSkill,
+} from "../../lib/api";
 import { cn } from "../../lib/utils";
+import { formatAttachmentStats } from "../../lib/attachment-format";
+import { AttachmentTypeIcon } from "./attachment-ui";
 
 const MAX_LENGTH = 8_000;
+
+export interface PendingAttachmentItem {
+  localId: string;
+  fileName: string;
+  status: "uploading" | "ready" | "error";
+  summary?: ConversationAttachmentSummary;
+  error?: string;
+}
 
 export interface ComposerProps {
   conversationReady: boolean;
@@ -24,6 +39,10 @@ export interface ComposerProps {
   /** External draft injection (e.g. from clicking a chart data point to drill down). */
   externalDraft?: { id: number; text: string } | null;
   contextUsage?: { tokens: number | null; contextWindow: number; percent: number | null } | null;
+  pendingAttachments?: PendingAttachmentItem[];
+  onAddAttachments?: (files: File[]) => void;
+  onRemoveAttachment?: (localId: string) => void;
+  onPreviewAttachment?: (attachmentId: string) => void;
   onModelChange: (modelId: string) => void;
   onThinkingChange: (level: string) => void;
   onSend: (content: string, skill?: string) => Promise<void>;
@@ -43,6 +62,10 @@ export function Composer({
   readOnlyReason,
   externalDraft,
   contextUsage,
+  pendingAttachments = [],
+  onAddAttachments,
+  onRemoveAttachment,
+  onPreviewAttachment,
   onModelChange,
   onThinkingChange,
   onSend,
@@ -54,6 +77,7 @@ export function Composer({
   const [slashDismissed, setSlashDismissed] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const lastDraftIdRef = useRef<number | null>(null);
 
@@ -89,7 +113,21 @@ export function Composer({
   const readOnly = Boolean(readOnlyReason);
   const disabled = readOnly || !conversationReady || active || submitting;
   const canType = conversationReady && !readOnly;
+  const canAttach = Boolean(onAddAttachments) && !readOnly && !active && !submitting;
   const trimmed = text.trim();
+  const readyAttachments = pendingAttachments.filter(
+    (item): item is PendingAttachmentItem & { summary: ConversationAttachmentSummary } =>
+      item.status === "ready" && Boolean(item.summary),
+  );
+  const hasUploadingAttachments = pendingAttachments.some((item) => item.status === "uploading");
+  const hasSendableContent = Boolean(trimmed) || readyAttachments.length > 0;
+
+  const selectedModel =
+    models.find((m) => m.id === modelId) ?? models.find((m) => m.modelId === modelId);
+  const visualAttachments = readyAttachments.filter((item) => item.summary.hasVisualContent);
+  const showVisionWarning =
+    visualAttachments.length > 0 && Boolean(selectedModel) && selectedModel?.vision !== true;
+  const visionFallbackModel = models.find((m) => m.vision === true);
 
   const slashMatch = /(^|\s)\/([^\s]*)$/.exec(text);
   const slashQuery = slashMatch?.[2]?.toLowerCase() ?? "";
@@ -113,10 +151,10 @@ export function Composer({
   }, [menuOpen, highlighted]);
 
   const submit = async () => {
-    if (!trimmed || disabled || menuOpen) return;
+    if (!hasSendableContent || disabled || hasUploadingAttachments || menuOpen) return;
     setSubmitting(true);
     try {
-      await onSend(trimmed, selectedSkill?.name);
+      await onSend(trimmed || "请分析我上传的附件内容", selectedSkill?.name);
       setText("");
       setSelectedSkill(null);
     } catch {
@@ -124,6 +162,16 @@ export function Composer({
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    if (!canAttach || !onAddAttachments) return;
+    const files = Array.from(event.clipboardData?.files ?? []).filter((file) =>
+      file.type.startsWith("image/"),
+    );
+    if (files.length === 0) return;
+    event.preventDefault();
+    onAddAttachments(files);
   };
 
   const chooseSkill = (skill: ConversationSkill) => {
@@ -226,6 +274,113 @@ export function Composer({
             </div>
           ) : null}
 
+          {pendingAttachments.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-1.5 px-3 pt-2">
+              {pendingAttachments.map((item) => {
+                const summary = item.summary;
+                const isImage = summary?.fileType === "image" && summary.images[0];
+                return (
+                  <div
+                    key={item.localId}
+                    className={cn(
+                      "inline-flex max-w-full items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px]",
+                      item.status === "error"
+                        ? "border-danger/30 bg-dangersoft text-danger"
+                        : "border-line bg-subtle/60 text-ink",
+                    )}
+                  >
+                    {item.status === "uploading" ? (
+                      <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-brand" />
+                    ) : isImage && summary ? (
+                      <img
+                        src={attachmentImageUrl(summary.id, summary.images[0]!.imageId)}
+                        alt={item.fileName}
+                        className="h-5 w-5 shrink-0 rounded object-cover"
+                      />
+                    ) : (
+                      <AttachmentTypeIcon
+                        fileType={summary?.fileType ?? "txt"}
+                        className="h-3.5 w-3.5 shrink-0 text-brand"
+                      />
+                    )}
+                    {summary && onPreviewAttachment ? (
+                      <button
+                        type="button"
+                        onClick={() => onPreviewAttachment(summary.id)}
+                        className="max-w-[14rem] truncate font-medium hover:underline"
+                      >
+                        {item.fileName}
+                      </button>
+                    ) : (
+                      <span className="max-w-[14rem] truncate font-medium">{item.fileName}</span>
+                    )}
+                    {summary ? (
+                      <span className="shrink-0 text-[10px] text-muted">
+                        {formatAttachmentStats({
+                          fileType: summary.fileType,
+                          sizeBytes: summary.sizeBytes,
+                          pageCount: summary.pageCount,
+                          imageCount: summary.imageCount,
+                          scannedPagesCount: summary.scannedPages.length,
+                        })}
+                      </span>
+                    ) : item.status === "uploading" ? (
+                      <span className="shrink-0 text-[10px] text-muted">解析中…</span>
+                    ) : item.error ? (
+                      <span className="max-w-[10rem] truncate text-[10px]">{item.error}</span>
+                    ) : null}
+                    {onRemoveAttachment ? (
+                      <button
+                        type="button"
+                        aria-label={`移除附件 ${item.fileName}`}
+                        onClick={() => onRemoveAttachment(item.localId)}
+                        className="rounded p-0.5 text-muted transition-colors hover:bg-line hover:text-ink"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+
+          {showVisionWarning ? (
+            <div
+              role="status"
+              className="mx-3 mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/30 bg-warningsoft/70 px-2.5 py-1.5 text-[11px] text-ink"
+            >
+              <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-warning" aria-hidden />
+                <span className="min-w-0">
+                  检测到图片或扫描页（
+                  {visualAttachments
+                    .map((item) =>
+                      item.summary.fileType === "image"
+                        ? item.fileName
+                        : item.summary.scannedPages.length > 0
+                          ? `${item.fileName} 第 ${item.summary.scannedPages.join("、")} 页扫描件`
+                          : `${item.fileName} ${item.summary.imageCount} 张图片`,
+                    )
+                    .join("，")}
+                  ），当前模型「{selectedModel?.name}」不支持视觉，图片内容将不会被解析。
+                </span>
+              </div>
+              {visionFallbackModel ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-6 shrink-0 gap-1 bg-surface px-2 text-[11px]"
+                  onClick={() => onModelChange(visionFallbackModel.id)}
+                >
+                  <Eye className="h-3 w-3" />
+                  切换视觉模型
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+
           {selectedSkill ? (
             <div className="flex flex-wrap items-center gap-1 px-3 pt-2">
               <span className="inline-flex items-center gap-1 rounded-md bg-brandsoft px-2 py-0.5 text-[11px] text-brandtext">
@@ -266,11 +421,48 @@ export function Composer({
                 setActiveIndex(0);
               }}
               onKeyDown={onKeyDown}
+              onPaste={handlePaste}
               className="max-h-40 min-h-[28px] resize-none overflow-y-auto border-0 bg-transparent px-2 py-1.5 shadow-none focus-visible:border-0 focus-visible:ring-0"
             />
           </div>
           <div className="flex items-center justify-between gap-2 px-3 pb-2 pt-1 text-[11px] text-muted">
-            <span className="hidden truncate sm:inline">Enter 发送，Shift + Enter 换行</span>
+            <div className="flex min-w-0 items-center gap-2">
+              {onAddAttachments ? (
+                <>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    multiple
+                    accept=".docx,.pdf,.txt,.md,.png,.jpg,.jpeg,.webp,.xlsx,.csv"
+                    className="hidden"
+                    onChange={(event) => {
+                      const files = Array.from(event.target.files ?? []);
+                      event.target.value = "";
+                      if (files.length > 0) onAddAttachments(files);
+                    }}
+                  />
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label="上传附件"
+                        disabled={!canAttach}
+                        onClick={() => fileInputRef.current?.click()}
+                        className="h-7 w-7 shrink-0 rounded-lg text-inksoft hover:bg-subtle hover:text-ink"
+                      >
+                        <Plus className="h-4 w-4" />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent side="top" align="start">
+                      上传附件（支持 Word、PDF、Markdown、文本、图片，可直接拖拽）
+                    </TooltipContent>
+                  </Tooltip>
+                </>
+              ) : null}
+              <span className="hidden truncate sm:inline">Enter 发送，Shift + Enter 换行</span>
+            </div>
             <div className="ml-auto flex shrink-0 items-center gap-2">
               {trimmed.length > MAX_LENGTH - 1_000 ? (
                 <span className="tabular-nums">{`${trimmed.length} / ${MAX_LENGTH}`}</span>
@@ -301,7 +493,7 @@ export function Composer({
                   type="submit"
                   size="sm"
                   className="h-8 shrink-0 gap-1.5 px-3"
-                  disabled={disabled || !trimmed || menuOpen}
+                  disabled={disabled || !hasSendableContent || hasUploadingAttachments || menuOpen}
                 >
                   <SendHorizontal className="h-3.5 w-3.5" />
                   {submitting ? "发送中…" : "发送"}

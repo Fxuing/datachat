@@ -23,6 +23,10 @@ export const TOOL_TITLES: Record<string, string> = {
   python_analyze: "执行代码分析",
   run_skill_script: "执行技能脚本",
   list_artifacts: "查看历史结果",
+  list_attachments: "查看会话附件",
+  read_attachment: "读取附件内容",
+  search_attachment: "检索附件内容",
+  inspect_attachment_image: "查看附件图片",
   read: "读取技能文档",
 };
 

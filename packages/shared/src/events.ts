@@ -96,6 +96,18 @@ export const runSemanticContextSchema = z.object({
 });
 export type RunSemanticContext = z.infer<typeof runSemanticContextSchema>;
 
+export const runAttachmentSchema = z.object({
+  id: z.string(),
+  fileName: z.string(),
+  fileType: z.enum(["docx", "pdf", "txt", "md", "image"]),
+  sizeBytes: z.number().int().nonnegative(),
+  pageCount: z.number().int().nonnegative().optional(),
+  imageCount: z.number().int().nonnegative().optional(),
+  scannedPagesCount: z.number().int().nonnegative().optional(),
+  hasVisualContent: z.boolean().optional(),
+});
+export type RunAttachment = z.infer<typeof runAttachmentSchema>;
+
 export const runEventSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("run_queued"),
@@ -107,7 +119,11 @@ export const runEventSchema = z.discriminatedUnion("type", [
   }),
   z.object({
     type: z.literal("user_message"),
-    payload: z.object({ content: z.string(), skill: z.string().optional() }),
+    payload: z.object({
+      content: z.string(),
+      skill: z.string().optional(),
+      attachments: z.array(runAttachmentSchema).optional(),
+    }),
   }),
   z.object({
     type: z.literal("assistant_message"),

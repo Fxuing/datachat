@@ -43,9 +43,15 @@ export interface PublicShareImage {
   title: string;
 }
 
+export interface PublicShareAttachment {
+  fileName: string;
+  fileType: string;
+}
+
 export interface PublicShareMessage {
   role: "user" | "assistant";
   text: string;
+  attachments?: PublicShareAttachment[];
   sql?: string;
   columns?: ColumnInfo[];
   rows?: unknown[][];
@@ -525,6 +531,7 @@ export async function resolveShareImage(
 interface MessageGroup {
   createdAt: number;
   user: string | null;
+  userAttachments?: PublicShareAttachment[];
   assistant: string | null;
   deltas: string[];
   sqls: string[];
@@ -579,6 +586,12 @@ function applyEvent(group: MessageGroup, event: RunEvent): void {
   switch (event.type) {
     case "user_message":
       group.user = event.payload.content;
+      if (event.payload.attachments?.length) {
+        group.userAttachments = event.payload.attachments.map((att) => ({
+          fileName: att.fileName,
+          fileType: att.fileType,
+        }));
+      }
       break;
     case "assistant_message":
       group.assistant = event.payload.content;
@@ -755,7 +768,11 @@ function buildConversationShare(
   for (const group of orderedGroups) {
     // Stray tool events without a user prompt are not part of the transcript.
     if (group.user === null) continue;
-    messages.push({ role: "user", text: group.user });
+    messages.push({
+      role: "user",
+      text: group.user,
+      ...(group.userAttachments?.length ? { attachments: group.userAttachments } : {}),
+    });
 
     const rawText = group.assistant ?? group.deltas.join("");
     const inlineSegments = rawText ? parseInlineShareSegments(rawText) : [];

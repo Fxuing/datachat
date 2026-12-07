@@ -77,6 +77,10 @@ describe("GET /api/models", () => {
       "siliconflow::moonshotai/Kimi-K2.7-Code",
     ]);
     expect(body.models[0]).not.toHaveProperty("cost");
+    expect(body.models[0]).toMatchObject({
+      reasoning: true,
+      thinkingLevels: ["off", "minimal", "low", "medium", "high"],
+    });
   });
 
   it("reports configured=false without a key and never builds the runtime", async () => {

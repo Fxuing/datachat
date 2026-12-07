@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { clampThinkingLevelToSupported, type ThinkingLevel } from "@datachat/shared";
 import {
   ChevronDown,
   Database,
@@ -9,11 +10,15 @@ import {
   FileSpreadsheet,
   FileText,
   Loader2,
+  Paperclip,
   Share2,
+  Upload,
   X,
 } from "lucide-react";
 import { AppShell, type AppShellStatusIndicator } from "../components/AppShell";
-import { Composer } from "../components/chat/Composer";
+import { AttachmentPreviewDialog } from "../components/chat/AttachmentPreviewDialog";
+import { Composer, type PendingAttachmentItem } from "../components/chat/Composer";
+import { ConversationAttachmentsDialog } from "../components/chat/ConversationAttachmentsDialog";
 import type { ChartDrillDownPoint } from "../components/chat/ChartCard";
 import { DataCatalogDrawer } from "../components/chat/DataCatalogDrawer";
 import { QuestionCard } from "../components/chat/QuestionCard";
@@ -34,11 +39,13 @@ import { useCan } from "../hooks/use-access";
 import {
   ApiError,
   appendConversationFiles,
+  createAttachmentConversation,
   createConversation,
   createConversationFromDataset,
   createFileConversation,
   createReport,
   datasourceTypeLabel,
+  deleteAttachment,
   deleteConversation,
   deleteFileDataset,
   fetchMe,
@@ -56,9 +63,12 @@ import {
   saveConversationAsDataset,
   sendMessage,
   updateConversation,
+  uploadAttachments,
   type ChatMessage,
+  type ConversationAttachmentSummary,
   type ConversationDetail,
   type FilePreviewResponse,
+  type RunAttachment,
 } from "../lib/api";
 import { queryKeys } from "../lib/query";
 import { applyContextWindow } from "../lib/context-usage";
@@ -92,6 +102,23 @@ function formatChartDrillDownPrompt(point: ChartDrillDownPoint): string {
   return `请针对「${point.title}」中的「${point.category}」${seriesPart}${valuePart}进一步下钻分析明细数据和主要构成原因。`;
 }
 
+function toRunAttachmentSummary(att: ConversationAttachmentSummary): RunAttachment {
+  return {
+    id: att.id,
+    fileName: att.fileName,
+    fileType: att.fileType,
+    sizeBytes: att.sizeBytes,
+    ...(att.pageCount > 0 ? { pageCount: att.pageCount } : {}),
+    ...(att.imageCount > 0 ? { imageCount: att.imageCount } : {}),
+    ...(att.scannedPages.length > 0 ? { scannedPagesCount: att.scannedPages.length } : {}),
+    ...(att.hasVisualContent ? { hasVisualContent: true } : {}),
+  };
+}
+
+function isTabularFile(file: File): boolean {
+  return /\.(xlsx|csv)$/i.test(file.name);
+}
+
 export default function ChatPage() {
   const { conversationId } = useParams<{ conversationId?: string }>();
   const navigate = useNavigate();
@@ -103,10 +130,21 @@ export default function ChatPage() {
     runId: string | null;
     optimisticText: string | null;
     optimisticSkill: string | null;
+    optimisticAttachments?: RunAttachment[];
   } | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
-  const [failedSend, setFailedSend] = useState<{ content: string; skill?: string } | null>(null);
+  const [failedSend, setFailedSend] = useState<{
+    content: string;
+    skill?: string;
+    attachmentIds?: string[];
+  } | null>(null);
   const [retryingRunId, setRetryingRunId] = useState<string | null>(null);
+  const [pendingAttachments, setPendingAttachments] = useState<PendingAttachmentItem[]>([]);
+  const [previewAttachmentId, setPreviewAttachmentId] = useState<string | null>(null);
+  const [attachmentsDialogOpen, setAttachmentsDialogOpen] = useState(false);
+  const [isDragOver, setIsDragOver] = useState(false);
+  const dragDepthRef = useRef(0);
+  const attachmentLocalSeqRef = useRef(0);
   const [draftDatasourceId, setDraftDatasourceId] = useState<string | null>(null);
   const [draftMode, setDraftMode] = useState<"datasource" | "file">("datasource");
   const [draftFiles, setDraftFiles] = useState<File[]>([]);
@@ -186,7 +224,9 @@ export default function ChatPage() {
   const messages = conversationQuery.data?.messages;
   const conversationFiles = conversationQuery.data?.files ?? [];
   const conversationTables = conversationQuery.data?.tables ?? [];
+  const conversationAttachments = conversationQuery.data?.attachments ?? [];
   const isFileConversation = conversation?.sourceKind === "file";
+  const hasFileTables = conversationFiles.length > 0 || conversationTables.length > 0;
   const activeRunFromServer = conversationQuery.data?.activeRun ?? null;
   const datasource = datasourcesQuery.data?.datasources.find(
     (item) => item.id === conversation?.datasourceId,
@@ -195,8 +235,11 @@ export default function ChatPage() {
   const stream = useRunStream({ runId: activeRunId, conversationId: conversationId ?? null });
 
   const modelMutation = useMutation({
-    mutationFn: (input: { id: string; modelId: string }) =>
-      updateConversation(input.id, { modelId: input.modelId }),
+    mutationFn: (input: { id: string; modelId: string; thinkingLevel?: string }) =>
+      updateConversation(input.id, {
+        modelId: input.modelId,
+        ...(input.thinkingLevel ? { thinkingLevel: input.thinkingLevel } : {}),
+      }),
     onSuccess: ({ conversation: updated }, input) => {
       queryClient.setQueryData<ConversationDetail>(
         queryKeys.conversation(input.id),
@@ -224,6 +267,8 @@ export default function ChatPage() {
       skill?: string;
       modelId?: string;
       thinkingLevel?: string;
+      attachmentIds?: string[];
+      attachments?: RunAttachment[];
     }) => {
       const { conversation: created } = await createConversation({
         datasourceId: input.datasourceId,
@@ -231,9 +276,15 @@ export default function ChatPage() {
         ...(input.thinkingLevel && input.thinkingLevel !== "off"
           ? { thinkingLevel: input.thinkingLevel }
           : {}),
+        ...(input.attachmentIds?.length ? { attachmentIds: input.attachmentIds } : {}),
       });
       try {
-        const { runId } = await sendMessage(created.id, input.content, input.skill);
+        const { runId } = await sendMessage(
+          created.id,
+          input.content,
+          input.skill,
+          input.attachmentIds,
+        );
         return { conversationId: created.id, runId };
       } catch (error) {
         await deleteConversation(created.id).catch(() => undefined);
@@ -244,14 +295,90 @@ export default function ChatPage() {
       setFailedSend(null);
       setDraftModelId(null);
       setDraftThinkingLevel("off");
+      if (input.attachmentIds?.length) {
+        const used = new Set(input.attachmentIds);
+        setPendingAttachments((prev) =>
+          prev.filter((item) => !item.summary || !used.has(item.summary.id)),
+        );
+      }
       queryClient.invalidateQueries({ queryKey: queryKeys.conversations });
       navigate(`/chat/${createdId}`, {
-        state: { pendingRun: { runId, content: input.content, skill: input.skill } },
+        state: {
+          pendingRun: {
+            runId,
+            content: input.content,
+            skill: input.skill,
+            attachments: input.attachments,
+          },
+        },
       });
     },
     onError: (error, input) => {
-      setFailedSend({ content: input.content, skill: input.skill });
+      setFailedSend({
+        content: input.content,
+        skill: input.skill,
+        attachmentIds: input.attachmentIds,
+      });
       setSendError(errorMessage(error, "创建会话失败，请稍后重试"));
+    },
+  });
+
+  const startAttachmentMutation = useMutation({
+    mutationFn: async (input: {
+      content: string;
+      attachmentIds: string[];
+      attachments: RunAttachment[];
+      skill?: string;
+      modelId?: string;
+      thinkingLevel?: string;
+    }) => {
+      const created = await createAttachmentConversation({
+        attachmentIds: input.attachmentIds,
+        ...(input.modelId ? { modelId: input.modelId } : {}),
+        ...(input.thinkingLevel && input.thinkingLevel !== "off"
+          ? { thinkingLevel: input.thinkingLevel }
+          : {}),
+      });
+      try {
+        const { runId } = await sendMessage(
+          created.conversation.id,
+          input.content,
+          input.skill,
+          input.attachmentIds,
+        );
+        return { conversationId: created.conversation.id, runId };
+      } catch (error) {
+        await deleteConversation(created.conversation.id).catch(() => undefined);
+        throw error;
+      }
+    },
+    onSuccess: ({ conversationId: createdId, runId }, input) => {
+      setFailedSend(null);
+      setDraftModelId(null);
+      setDraftThinkingLevel("off");
+      const used = new Set(input.attachmentIds);
+      setPendingAttachments((prev) =>
+        prev.filter((item) => !item.summary || !used.has(item.summary.id)),
+      );
+      queryClient.invalidateQueries({ queryKey: queryKeys.conversations });
+      navigate(`/chat/${createdId}`, {
+        state: {
+          pendingRun: {
+            runId,
+            content: input.content,
+            skill: input.skill,
+            attachments: input.attachments,
+          },
+        },
+      });
+    },
+    onError: (error, input) => {
+      setFailedSend({
+        content: input.content,
+        skill: input.skill,
+        attachmentIds: input.attachmentIds,
+      });
+      setSendError(errorMessage(error, "创建附件对话失败，请稍后重试"));
     },
   });
 
@@ -373,8 +500,13 @@ export default function ChatPage() {
   });
 
   const sendMutation = useMutation({
-    mutationFn: (input: { targetConversationId: string; content: string; skill?: string }) =>
-      sendMessage(input.targetConversationId, input.content, input.skill),
+    mutationFn: (input: {
+      targetConversationId: string;
+      content: string;
+      skill?: string;
+      attachmentIds?: string[];
+      attachments?: RunAttachment[];
+    }) => sendMessage(input.targetConversationId, input.content, input.skill, input.attachmentIds),
     onSuccess: ({ runId }, input) => {
       setActiveTurn((prev) =>
         prev && prev.conversationId === input.targetConversationId
@@ -384,8 +516,15 @@ export default function ChatPage() {
               runId,
               optimisticText: input.content,
               optimisticSkill: input.skill ?? null,
+              optimisticAttachments: input.attachments,
             },
       );
+      if (input.attachmentIds?.length) {
+        const used = new Set(input.attachmentIds);
+        setPendingAttachments((prev) =>
+          prev.filter((item) => !item.summary || !used.has(item.summary.id)),
+        );
+      }
       setFailedSend(null);
       void queryClient.invalidateQueries({ queryKey: queryKeys.conversations });
     },
@@ -394,8 +533,32 @@ export default function ChatPage() {
         prev && prev.conversationId === input.targetConversationId ? null : prev,
       );
       if (conversationId === input.targetConversationId) {
-        setFailedSend({ content: input.content, skill: input.skill });
+        setFailedSend({
+          content: input.content,
+          skill: input.skill,
+          attachmentIds: input.attachmentIds,
+        });
         setSendError(errorMessage(error, "发送失败，请稍后重试"));
+      }
+    },
+  });
+
+  const deleteAttachmentMutation = useMutation({
+    mutationFn: (attachmentId: string) => deleteAttachment(attachmentId),
+    onSuccess: (_data, attachmentId) => {
+      setPendingAttachments((prev) => prev.filter((item) => item.summary?.id !== attachmentId));
+      if (conversationId) {
+        queryClient.setQueryData<ConversationDetail>(
+          queryKeys.conversation(conversationId),
+          (previous) =>
+            previous
+              ? {
+                  ...previous,
+                  attachments: (previous.attachments ?? []).filter((a) => a.id !== attachmentId),
+                }
+              : previous,
+        );
+        void queryClient.invalidateQueries({ queryKey: queryKeys.conversation(conversationId) });
       }
     },
   });
@@ -479,6 +642,11 @@ export default function ChatPage() {
     setFailedSend(null);
     setFileTablesOpen(false);
     setCatalogOpen(false);
+    setAttachmentsDialogOpen(false);
+    setPreviewAttachmentId(null);
+    setPendingAttachments([]);
+    setIsDragOver(false);
+    dragDepthRef.current = 0;
   }, [conversationId]);
 
   // A brand-new conversation is created on the empty state and navigated to
@@ -486,9 +654,14 @@ export default function ChatPage() {
   // so the first question does not flash away while history is fetched.
   useEffect(() => {
     const pending = (
-      location.state as
-        | { pendingRun?: { runId: string; content: string; skill?: string } }
-        | null
+      location.state as {
+        pendingRun?: {
+          runId: string;
+          content: string;
+          skill?: string;
+          attachments?: RunAttachment[];
+        };
+      } | null
     )?.pendingRun;
     if (!pending || !conversationId) return;
     setActiveTurn({
@@ -496,6 +669,7 @@ export default function ChatPage() {
       runId: pending.runId,
       optimisticText: pending.content,
       optimisticSkill: pending.skill ?? null,
+      optimisticAttachments: pending.attachments,
     });
     navigate(location.pathname, { replace: true, state: null });
   }, [conversationId, location.pathname, location.state, navigate]);
@@ -632,8 +806,149 @@ export default function ChatPage() {
     }
   };
 
-  const handleSend = async (content: string, skill?: string) => {
+  const handleUploadAttachments = async (incomingFiles: File[], attachToComposer = true) => {
+    if (!canUseChat || incomingFiles.length === 0) return;
+    const tabular = incomingFiles.filter(isTabularFile);
+    const docsAndImages = incomingFiles.filter((file) => !isTabularFile(file));
+
+    if (tabular.length > 0) {
+      if (!conversationId) {
+        setDraftMode("file");
+        handleAddDraftFiles(tabular);
+      } else if (isFileConversation && hasFileTables) {
+        appendFilesMutation.mutate(tabular);
+      } else {
+        toast.error(
+          "Excel / CSV 数据表请在新建对话的「Excel / CSV 文件」模式中分析；当前支持 Word、PDF、文本与图片附件",
+        );
+      }
+      if (docsAndImages.length === 0) return;
+    }
+
+    if (docsAndImages.length === 0) return;
+
+    const batch = docsAndImages.slice(0, 5);
+    if (docsAndImages.length > 5) {
+      toast.error("单次最多上传 5 个附件，已忽略超出部分");
+    }
+    const localItems: PendingAttachmentItem[] = batch.map((file) => {
+      attachmentLocalSeqRef.current += 1;
+      return {
+        localId: `att-${attachmentLocalSeqRef.current}`,
+        fileName: file.name,
+        status: "uploading",
+      };
+    });
+    if (attachToComposer) {
+      setPendingAttachments((prev) => [...prev, ...localItems]);
+    }
+    try {
+      const res = await uploadAttachments({
+        files: batch,
+        ...(conversationId ? { conversationId } : {}),
+      });
+      if (attachToComposer) {
+        setPendingAttachments((prev) =>
+          prev.map((item) => {
+            const idx = localItems.findIndex((local) => local.localId === item.localId);
+            if (idx === -1) return item;
+            const summary = res.attachments[idx];
+            return summary ? { ...item, status: "ready", summary } : item;
+          }),
+        );
+      }
+      if (conversationId) {
+        queryClient.setQueryData<ConversationDetail>(
+          queryKeys.conversation(conversationId),
+          (previous) =>
+            previous
+              ? {
+                  ...previous,
+                  attachments: [...(previous.attachments ?? []), ...res.attachments],
+                }
+              : previous,
+        );
+        void queryClient.invalidateQueries({ queryKey: queryKeys.conversation(conversationId) });
+      }
+    } catch (error) {
+      const msg = errorMessage(error, "附件上传失败");
+      if (attachToComposer) {
+        setPendingAttachments((prev) =>
+          prev.map((item) =>
+            localItems.some((local) => local.localId === item.localId)
+              ? { ...item, status: "error", error: msg }
+              : item,
+          ),
+        );
+      }
+      toast.error(msg);
+    }
+  };
+
+  const handleRemovePendingAttachment = (localId: string) => {
+    const target = pendingAttachments.find((item) => item.localId === localId);
+    setPendingAttachments((prev) => prev.filter((item) => item.localId !== localId));
+    if (target?.summary?.id) {
+      void deleteAttachment(target.summary.id)
+        .then(() => {
+          if (conversationId) {
+            void queryClient.invalidateQueries({ queryKey: queryKeys.conversation(conversationId) });
+          }
+        })
+        .catch(() => undefined);
+    }
+  };
+
+  const handleDragEnter = (event: DragEvent<HTMLDivElement>) => {
+    if (!canUseChat || active) return;
+    if (!event.dataTransfer?.types?.includes("Files")) return;
+    event.preventDefault();
+    dragDepthRef.current += 1;
+    setIsDragOver(true);
+  };
+
+  const handleDragOver = (event: DragEvent<HTMLDivElement>) => {
+    if (!canUseChat || active) return;
+    if (!event.dataTransfer?.types?.includes("Files")) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+  };
+
+  const handleDragLeave = (event: DragEvent<HTMLDivElement>) => {
+    if (!isDragOver) return;
+    event.preventDefault();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setIsDragOver(false);
+    }
+  };
+
+  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
+    dragDepthRef.current = 0;
+    setIsDragOver(false);
+    if (!canUseChat || active) return;
+    const files = Array.from(event.dataTransfer?.files ?? []);
+    if (files.length === 0) return;
+    event.preventDefault();
+    void handleUploadAttachments(files);
+  };
+
+  const handleSend = async (content: string, skill?: string, overrideAttachmentIds?: string[]) => {
     if (!canUseChat) return;
+    if (pendingAttachments.some((item) => item.status === "uploading")) {
+      setSendError("请等待附件解析完成后再发送");
+      return;
+    }
+    const readyItems = pendingAttachments.filter(
+      (item): item is PendingAttachmentItem & { summary: ConversationAttachmentSummary } =>
+        item.status === "ready" && Boolean(item.summary),
+    );
+    const attachmentIds =
+      overrideAttachmentIds ?? readyItems.map((item) => item.summary.id);
+    const optimisticAttachments = readyItems
+      .filter((item) => attachmentIds.includes(item.summary.id))
+      .map((item) => toRunAttachmentSummary(item.summary));
+
     if (!conversationId) {
       if (draftMode === "file") {
         if (selectedDatasetId) {
@@ -647,7 +962,7 @@ export default function ChatPage() {
             datasetId: selectedDatasetId,
             skill,
             ...(draftModelId ? { modelId: draftModelId } : {}),
-            thinkingLevel: draftThinkingLevel,
+            thinkingLevel: currentThinkingLevel,
           });
           return;
         }
@@ -671,12 +986,12 @@ export default function ChatPage() {
           headerRows: draftHeaderRows,
           skill,
           ...(draftModelId ? { modelId: draftModelId } : {}),
-          thinkingLevel: draftThinkingLevel,
+          thinkingLevel: currentThinkingLevel,
         });
         return;
       }
-      if (!draftDatasourceId) {
-        setSendError("请先选择一个数据源");
+      if (!draftDatasourceId && attachmentIds.length === 0) {
+        setSendError("请先选择一个数据源或上传附件");
         return;
       }
       if (modelsStatus !== "ready" || modelCount === 0) {
@@ -684,13 +999,25 @@ export default function ChatPage() {
         return;
       }
       setSendError(null);
-      await startMutation.mutateAsync({
-        content,
-        datasourceId: draftDatasourceId,
-        skill,
-        ...(draftModelId ? { modelId: draftModelId } : {}),
-        thinkingLevel: draftThinkingLevel,
-      });
+      if (draftDatasourceId) {
+        await startMutation.mutateAsync({
+          content,
+          datasourceId: draftDatasourceId,
+          skill,
+          ...(draftModelId ? { modelId: draftModelId } : {}),
+          thinkingLevel: currentThinkingLevel,
+          ...(attachmentIds.length > 0 ? { attachmentIds, attachments: optimisticAttachments } : {}),
+        });
+      } else {
+        await startAttachmentMutation.mutateAsync({
+          content,
+          attachmentIds,
+          attachments: optimisticAttachments,
+          skill,
+          ...(draftModelId ? { modelId: draftModelId } : {}),
+          thinkingLevel: currentThinkingLevel,
+        });
+      }
       return;
     }
     setSendError(null);
@@ -699,12 +1026,16 @@ export default function ChatPage() {
       runId: null,
       optimisticText: content,
       optimisticSkill: skill ?? null,
+      ...(optimisticAttachments.length > 0 ? { optimisticAttachments } : {}),
     });
-    await sendMutation.mutateAsync(
-      skill
-        ? { targetConversationId: conversationId, content, skill }
-        : { targetConversationId: conversationId, content },
-    );
+    await sendMutation.mutateAsync({
+      targetConversationId: conversationId,
+      content,
+      ...(skill ? { skill } : {}),
+      ...(attachmentIds.length > 0
+        ? { attachmentIds, attachments: optimisticAttachments }
+        : {}),
+    });
   };
 
   const handleRetry = (message: ChatMessage, modelId?: string) => {
@@ -724,7 +1055,13 @@ export default function ChatPage() {
     sendMutation.isPending && sendMutation.variables?.targetConversationId === conversationId;
   const startingNew =
     !conversationId &&
-    (startMutation.isPending || startFileMutation.isPending || startDatasetMutation.isPending);
+    (startMutation.isPending ||
+      startFileMutation.isPending ||
+      startDatasetMutation.isPending ||
+      startAttachmentMutation.isPending);
+  const hasReadyPendingAttachments = pendingAttachments.some(
+    (item) => item.status === "ready" && Boolean(item.summary),
+  );
   const showStream = !activeRunPersisted && (activeRunId !== null || optimisticText !== null);
   const active = sendingForCurrent || startingNew || stream.active;
   const models = modelsQuery.data;
@@ -781,10 +1118,13 @@ export default function ChatPage() {
   const currentModelId = conversation
     ? (conversation.modelId ?? models?.defaultId ?? "")
     : (draftModelId ?? models?.defaultId ?? "");
-  const currentThinkingLevel = conversation
+  const selectedModel = models?.models.find((model) => model.id === currentModelId);
+  const rawThinkingLevel = conversation
     ? (conversation.thinkingLevel ?? "off")
     : draftThinkingLevel;
-  const selectedModel = models?.models.find((model) => model.id === currentModelId);
+  const currentThinkingLevel = selectedModel?.thinkingLevels?.length
+    ? clampThinkingLevelToSupported(rawThinkingLevel, selectedModel.thinkingLevels)
+    : rawThinkingLevel;
   const statusIndicator: AppShellStatusIndicator | null =
     stream.state.connection === "reconnecting"
       ? { tone: "warning", label: "重连中…" }
@@ -798,7 +1138,9 @@ export default function ChatPage() {
     selectedModel?.contextWindow,
   );
   const exportSourceLabel = isFileConversation
-    ? `Excel / CSV（${conversationTables.length} 张表）`
+    ? hasFileTables
+      ? `Excel / CSV（${conversationTables.length} 张表）`
+      : `文档附件（${conversationAttachments.length} 个）`
     : datasource
       ? `${datasource.name} · ${datasourceTypeLabel(datasource)}`
       : null;
@@ -850,7 +1192,7 @@ export default function ChatPage() {
         <span className="truncate text-sm font-medium text-ink">
           {conversation?.title ?? (conversationId ? "未命名会话" : "新对话")}
         </span>
-        {isFileConversation ? (
+        {isFileConversation && hasFileTables ? (
           <button
             type="button"
             onClick={() => {
@@ -880,6 +1222,19 @@ export default function ChatPage() {
             </TooltipTrigger>
             <TooltipContent side="bottom">查看表结构与业务指标</TooltipContent>
           </Tooltip>
+        ) : null}
+        {conversationId && conversationAttachments.length > 0 ? (
+          <button
+            type="button"
+            onClick={() => setAttachmentsDialogOpen(true)}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded bg-subtle px-2 py-0.5 text-[11px] text-inksoft transition-colors hover:bg-line"
+          >
+            <Paperclip className="h-3 w-3 text-brand" />
+            <span>
+              {isFileConversation && !hasFileTables ? "文档附件" : "附件"} ·{" "}
+              {conversationAttachments.length} 个
+            </span>
+          </button>
         ) : null}
         {!isFileConversation && (meQuery.data?.departmentNames ?? []).length > 0 ? (
           <Tooltip>
@@ -1022,8 +1377,12 @@ export default function ChatPage() {
         }}
         onExample={handleExample}
         starting={
-          startMutation.isPending || startFileMutation.isPending || startDatasetMutation.isPending
+          startMutation.isPending ||
+          startFileMutation.isPending ||
+          startDatasetMutation.isPending ||
+          startAttachmentMutation.isPending
         }
+        onPreviewAttachment={setPreviewAttachmentId}
         isAdmin={user.role === "admin"}
         canExport={canExport}
       />
@@ -1058,6 +1417,7 @@ export default function ChatPage() {
         showStream={showStream}
         optimisticText={optimisticText}
         optimisticSkill={optimisticSkill}
+        optimisticAttachments={currentTurn?.optimisticAttachments ?? []}
         onCreateReport={handleCreateReport}
         creatingReport={reportMutation.isPending}
         activeRunId={activeRunId}
@@ -1106,8 +1466,9 @@ export default function ChatPage() {
         conversationSourceKind={isFileConversation ? "file" : "datasource"}
         conversationFiles={conversationFiles}
         conversationTables={conversationTables}
+        conversationAttachments={conversationAttachments}
         onOpenFileTables={
-          isFileConversation
+          isFileConversation && hasFileTables
             ? () => {
                 appendFilesMutation.reset();
                 saveDatasetMutation.reset();
@@ -1116,6 +1477,10 @@ export default function ChatPage() {
               }
             : undefined
         }
+        onOpenAttachments={
+          conversationAttachments.length > 0 ? () => setAttachmentsDialogOpen(true) : undefined
+        }
+        onPreviewAttachment={setPreviewAttachmentId}
         onExample={handleExample}
         starting={sendMutation.isPending}
         isAdmin={user.role === "admin"}
@@ -1131,7 +1496,24 @@ export default function ChatPage() {
       topbar={topbar}
       statusIndicator={statusIndicator}
     >
-      <div className="flex min-h-0 flex-1 flex-col">
+      <div
+        className="relative flex min-h-0 flex-1 flex-col"
+        onDragEnter={handleDragEnter}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+      >
+        {isDragOver ? (
+          <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-canvas/80 backdrop-blur-[1px]">
+            <div className="flex flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-brand bg-surface px-8 py-6 text-center shadow-pop">
+              <Upload className="h-7 w-7 text-brand" />
+              <p className="text-sm font-medium text-ink">松手即可上传附件</p>
+              <p className="text-xs text-muted">
+                支持 Word（.docx）、PDF、Markdown、文本、图片，以及 Excel / CSV
+              </p>
+            </div>
+          </div>
+        ) : null}
         {content}
         {sendError ? (
           <div className="mx-auto w-full max-w-3xl px-4 pb-2">
@@ -1151,9 +1533,16 @@ export default function ChatPage() {
                       sendMutation.isPending ||
                       startMutation.isPending ||
                       startFileMutation.isPending ||
-                      startDatasetMutation.isPending
+                      startDatasetMutation.isPending ||
+                      startAttachmentMutation.isPending
                     }
-                    onClick={() => void handleSend(failedSend.content, failedSend.skill)}
+                    onClick={() =>
+                      void handleSend(
+                        failedSend.content,
+                        failedSend.skill,
+                        failedSend.attachmentIds,
+                      )
+                    }
                   >
                     重新发送
                   </Button>
@@ -1198,7 +1587,9 @@ export default function ChatPage() {
           conversationReady={
             conversationId
               ? Boolean(conversation)
-              : (draftMode === "file" ? fileReady : Boolean(draftDatasourceId)) &&
+              : (draftMode === "file"
+                  ? fileReady
+                  : Boolean(draftDatasourceId) || hasReadyPendingAttachments) &&
                 modelsStatus === "ready" &&
                 modelCount > 0
           }
@@ -1219,11 +1610,28 @@ export default function ChatPage() {
           readOnlyReason={canUseChat ? undefined : "当前角色没有对话权限，请联系管理员"}
           externalDraft={composerDraft}
           contextUsage={contextUsage}
-          onModelChange={(id) =>
-            conversationId
-              ? modelMutation.mutate({ id: conversationId, modelId: id })
-              : setDraftModelId(id)
-          }
+          pendingAttachments={pendingAttachments}
+          onAddAttachments={(files) => void handleUploadAttachments(files)}
+          onRemoveAttachment={handleRemovePendingAttachment}
+          onPreviewAttachment={setPreviewAttachmentId}
+          onModelChange={(id) => {
+            const nextModel = models?.models.find((model) => model.id === id);
+            const nextThinking =
+              nextModel?.thinkingLevels?.length &&
+              !nextModel.thinkingLevels.includes(currentThinkingLevel as ThinkingLevel)
+                ? clampThinkingLevelToSupported(currentThinkingLevel, nextModel.thinkingLevels)
+                : undefined;
+            if (conversationId) {
+              modelMutation.mutate({
+                id: conversationId,
+                modelId: id,
+                ...(nextThinking ? { thinkingLevel: nextThinking } : {}),
+              });
+            } else {
+              setDraftModelId(id);
+              if (nextThinking) setDraftThinkingLevel(nextThinking);
+            }
+          }}
           onThinkingChange={(level) =>
             conversationId
               ? thinkingMutation.mutate({ id: conversationId, thinkingLevel: level })
@@ -1249,7 +1657,7 @@ export default function ChatPage() {
           onClose={() => setPinTarget(null)}
         />
       ) : null}
-      {conversationId && isFileConversation ? (
+      {conversationId && isFileConversation && hasFileTables ? (
         <FileTablesDialog
           open={fileTablesOpen}
           files={conversationFiles}
@@ -1307,6 +1715,39 @@ export default function ChatPage() {
           onClose={() => setCatalogOpen(false)}
         />
       ) : null}
+      {conversationId ? (
+        <ConversationAttachmentsDialog
+          open={attachmentsDialogOpen}
+          attachments={conversationAttachments}
+          busy={active}
+          deletingId={
+            deleteAttachmentMutation.isPending
+              ? (deleteAttachmentMutation.variables ?? null)
+              : null
+          }
+          error={
+            deleteAttachmentMutation.error
+              ? errorMessage(deleteAttachmentMutation.error, "删除附件失败，请稍后重试")
+              : null
+          }
+          onClose={() => setAttachmentsDialogOpen(false)}
+          onPreview={(id) => setPreviewAttachmentId(id)}
+          onAddFiles={
+            canUseChat
+              ? (files) => void handleUploadAttachments(files, false)
+              : undefined
+          }
+          onDelete={
+            canUseChat
+              ? (id) => deleteAttachmentMutation.mutate(id)
+              : undefined
+          }
+        />
+      ) : null}
+      <AttachmentPreviewDialog
+        attachmentId={previewAttachmentId}
+        onClose={() => setPreviewAttachmentId(null)}
+      />
     </AppShell>
   );
 }

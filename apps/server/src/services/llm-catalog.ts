@@ -1,5 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
+import {
+  normalizeThinkingLevels,
+  thinkingLevelMapFromSupported,
+} from "@datachat/shared";
 import type { AppConfig } from "../config.js";
 import type { Db } from "../db/client.js";
 import {
@@ -12,6 +16,16 @@ import {
   type LlmProtocol,
 } from "../db/repositories/llm-providers.js";
 import { decryptSecret, deriveSecretKey, encryptSecret } from "../agent/datasource/crypto.js";
+import {
+  getCachedBuiltinThinkingCatalog,
+  inferThinkingCapabilitiesFromId,
+  inferVisionCapabilityFromId,
+  readUpstreamThinkingCapabilities,
+  readUpstreamVisionCapability,
+  resolveModelThinkingCapabilities,
+  resolveModelVisionCapability,
+  type BuiltinThinkingCatalog,
+} from "./model-capabilities.js";
 
 export const LLM_PROTOCOLS: LlmProtocol[] = ["openai-completions", "anthropic-messages"];
 
@@ -76,6 +90,7 @@ export function normalizeFetchedModels(
   payload: unknown,
   protocol: LlmProtocol,
   existing: LlmProviderModel[] = [],
+  builtinCatalog: BuiltinThinkingCatalog | undefined = getCachedBuiltinThinkingCatalog(),
 ): LlmProviderModel[] {
   const defaults = modelDefaults(protocol);
   const previous = new Map(existing.map((model) => [model.id, model]));
@@ -91,17 +106,44 @@ export function normalizeFetchedModels(
     const id = typeof record.id === "string" ? record.id.trim() : "";
     if (!id || seen.has(id)) continue;
     seen.add(id);
+    const prev = previous.get(id);
     const name =
       (typeof record.display_name === "string" && record.display_name.trim()) ||
       (typeof record.name === "string" && record.name.trim()) ||
       id;
     const contextWindow =
-      readContextWindow(record) ?? previous.get(id)?.contextWindow ?? defaults.contextWindow;
+      readContextWindow(record) ?? prev?.contextWindow ?? defaults.contextWindow;
     const maxTokens = Math.min(
-      readMaxOutputTokens(record) ?? previous.get(id)?.maxTokens ?? defaults.maxTokens,
+      readMaxOutputTokens(record) ?? prev?.maxTokens ?? defaults.maxTokens,
       contextWindow,
     );
-    models.push({ id, name, contextWindow, maxTokens });
+    const upstream = readUpstreamThinkingCapabilities(record);
+    const thinking = upstream.thinkingLevels?.length
+      ? {
+          reasoning: upstream.thinkingLevels.some((level) => level !== "off"),
+          thinkingLevels: upstream.thinkingLevels,
+        }
+      : prev?.thinkingLevels?.length || prev?.reasoning === false
+        ? resolveModelThinkingCapabilities(prev, builtinCatalog)
+        : upstream.reasoning !== undefined
+          ? resolveModelThinkingCapabilities(
+              { id, reasoning: upstream.reasoning },
+              builtinCatalog,
+            )
+          : inferThinkingCapabilitiesFromId(id, builtinCatalog);
+    const vision =
+      prev?.vision !== undefined
+        ? prev.vision
+        : (readUpstreamVisionCapability(record) ?? inferVisionCapabilityFromId(id, builtinCatalog));
+    models.push({
+      id,
+      name,
+      contextWindow,
+      maxTokens,
+      reasoning: thinking.reasoning,
+      thinkingLevels: thinking.thinkingLevels,
+      vision,
+    });
   }
   return models;
 }
@@ -135,12 +177,30 @@ export function normalizeSelectedModels(
     if (!id || seen.has(id)) continue;
     seen.add(id);
     const record = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
-    out.push({
+    const normalizedLevels = Array.isArray(record.thinkingLevels)
+      ? normalizeThinkingLevels(record.thinkingLevels)
+      : [];
+    const explicitReasoning =
+      typeof record.reasoning === "boolean" ? record.reasoning : undefined;
+    const entry: LlmProviderModel = {
       id,
       name: typeof record.name === "string" && record.name.trim() ? record.name.trim() : id,
       contextWindow: clampContextWindow(record.contextWindow, defaults.contextWindow),
       maxTokens: clampMaxTokens(record.maxTokens, defaults.maxTokens),
-    });
+    };
+    if (normalizedLevels.length > 0) {
+      entry.thinkingLevels = normalizedLevels;
+      entry.reasoning = normalizedLevels.some((level) => level !== "off");
+    } else if (explicitReasoning === false) {
+      entry.reasoning = false;
+      entry.thinkingLevels = ["off"];
+    } else if (explicitReasoning === true) {
+      entry.reasoning = true;
+    }
+    if (typeof record.vision === "boolean") {
+      entry.vision = record.vision;
+    }
+    out.push(entry);
   }
   return out;
 }
@@ -232,7 +292,11 @@ export function enabledProviderIds(db: Db): string[] {
     .map((provider) => provider.id);
 }
 
-export function syncModelCatalog(db: Db, config: AppConfig): ModelCatalog {
+export function syncModelCatalog(
+  db: Db,
+  config: AppConfig,
+  builtinCatalog: BuiltinThinkingCatalog | undefined = getCachedBuiltinThinkingCatalog(),
+): ModelCatalog {
   const providers = listLlmProviders(db).filter((provider) => provider.enabled === 1);
   const keys = new Map<string, string>();
   const catalog: {
@@ -253,15 +317,23 @@ export function syncModelCatalog(db: Db, config: AppConfig): ModelCatalog {
       name: provider.name,
       baseUrl: provider.baseUrl,
       api: provider.protocol,
-      models: models.map((model) => ({
-        id: model.id,
-        name: model.name,
-        reasoning: false,
-        input: ["text"],
-        contextWindow: model.contextWindow,
-        maxTokens: model.maxTokens,
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-      })),
+      models: models.map((model) => {
+        const caps = resolveModelThinkingCapabilities(model, builtinCatalog);
+        const vision = resolveModelVisionCapability(model, builtinCatalog);
+        const thinkingLevelMap = caps.reasoning
+          ? thinkingLevelMapFromSupported(caps.thinkingLevels)
+          : undefined;
+        return {
+          id: model.id,
+          name: model.name,
+          reasoning: caps.reasoning,
+          ...(thinkingLevelMap ? { thinkingLevelMap } : {}),
+          input: vision ? ["text", "image"] : ["text"],
+          contextWindow: model.contextWindow,
+          maxTokens: model.maxTokens,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        };
+      }),
     };
   }
 

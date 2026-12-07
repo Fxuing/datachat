@@ -53,6 +53,9 @@ describe("agent model runtime", () => {
       name: "DeepSeek V3.2",
       contextWindow: 128_000,
       maxTokens: 8_192,
+      reasoning: true,
+      thinkingLevels: ["off", "minimal", "low", "medium", "high"],
+      vision: false,
     });
   });
 

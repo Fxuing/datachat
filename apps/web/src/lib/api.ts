@@ -7,11 +7,13 @@ import {
   type PublicDriverDescriptor,
   type ReportDetail,
   type ReportSummary,
+  type RunAttachment,
   type RunMemory,
   type RunSemanticContext,
+  type ThinkingLevel,
 } from "@datachat/shared";
 
-export type { OptionFieldSchema, PublicDriverDescriptor, RunSemanticContext };
+export type { OptionFieldSchema, PublicDriverDescriptor, RunAttachment, RunSemanticContext };
 
 export class ApiError extends Error {
   readonly code: string;
@@ -387,6 +389,9 @@ export interface ChatModelInfo {
   name: string;
   contextWindow: number;
   maxTokens: number;
+  reasoning?: boolean;
+  thinkingLevels?: ThinkingLevel[];
+  vision?: boolean;
 }
 
 export interface ModelsResponse {
@@ -457,10 +462,72 @@ export interface ChatFeedback {
   comment: string | null;
 }
 
+export type AttachmentFileType = "docx" | "pdf" | "txt" | "md" | "image";
+
+export interface AttachmentOutlineItem {
+  level: number;
+  title: string;
+  pageNumber?: number;
+  chunkIndex?: number;
+}
+
+export interface AttachmentTableMeta {
+  tableId: string;
+  title: string;
+  pageNumber?: number;
+  rowCount: number;
+  columns: Array<{ name: string; type: "string" | "number" }>;
+  sampleRows: Array<Array<string | number | null>>;
+}
+
+export interface AttachmentImageMeta {
+  imageId: string;
+  label: string;
+  mimeType: string;
+  pageNumber?: number;
+  width?: number;
+  height?: number;
+  sizeBytes?: number;
+  kind: "embedded" | "pdf_page" | "standalone";
+}
+
+export interface ConversationAttachmentSummary {
+  id: string;
+  conversationId: string | null;
+  fileName: string;
+  fileType: AttachmentFileType;
+  mimeType: string;
+  sizeBytes: number;
+  status: "ready" | "error";
+  pageCount: number;
+  charCount: number;
+  tableCount: number;
+  imageCount: number;
+  scannedPages: number[];
+  hasVisualContent: boolean;
+  outline: AttachmentOutlineItem[];
+  tables: AttachmentTableMeta[];
+  images: AttachmentImageMeta[];
+  warnings: string[];
+  summary: string | null;
+  error: string | null;
+  createdAt: number;
+}
+
+export interface AttachmentDetailResponse {
+  attachment: ConversationAttachmentSummary;
+  previewText: string;
+  hasMorePreview: boolean;
+}
+
 export interface ChatMessage {
   runId: string;
   status: "queued" | "running" | "ok" | "error" | "aborted";
-  user: { content: string; skill?: string | null };
+  user: {
+    content: string;
+    skill?: string | null;
+    attachments?: RunAttachment[];
+  };
   assistant: { content: string } | null;
   thinking?: string | null;
   /** Reasoning split where tool calls interrupted it, oldest first. */
@@ -504,6 +571,7 @@ export interface ConversationDetail {
   artifacts: ChatArtifact[];
   files?: ConversationFileSummary[];
   tables?: ConversationFileTableSummary[];
+  attachments?: ConversationAttachmentSummary[];
   activeRun: { id: string; status: "queued" | "running" } | null;
   contextUsage?: {
     tokens: number | null;
@@ -662,11 +730,57 @@ export function createConversation(input: {
   title?: string;
   modelId?: string;
   thinkingLevel?: string;
+  attachmentIds?: string[];
 }): Promise<{ conversation: Conversation }> {
   return apiRequest("/api/conversations", {
     method: "POST",
     body: JSON.stringify(input),
   });
+}
+
+export function createAttachmentConversation(input: {
+  attachmentIds: string[];
+  title?: string;
+  modelId?: string;
+  thinkingLevel?: string;
+}): Promise<{ conversation: Conversation; attachments: ConversationAttachmentSummary[] }> {
+  return apiRequest("/api/conversations/attachments", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function uploadAttachments(input: {
+  files: File[];
+  conversationId?: string;
+}): Promise<{ attachments: ConversationAttachmentSummary[] }> {
+  const form = new FormData();
+  for (const file of input.files) {
+    form.append("files", file);
+  }
+  if (input.conversationId) {
+    form.append("conversationId", input.conversationId);
+  }
+  return apiRequest("/api/attachments", {
+    method: "POST",
+    body: form,
+  });
+}
+
+export function getAttachmentDetail(id: string): Promise<AttachmentDetailResponse> {
+  return apiRequest(`/api/attachments/${id}`);
+}
+
+export function deleteAttachment(id: string): Promise<void> {
+  return apiRequest(`/api/attachments/${id}`, { method: "DELETE" });
+}
+
+export function attachmentDownloadUrl(id: string): string {
+  return `/api/attachments/${id}/download`;
+}
+
+export function attachmentImageUrl(id: string, imageId: string): string {
+  return `/api/attachments/${id}/images/${encodeURIComponent(imageId)}`;
 }
 
 export function getConversation(id: string): Promise<ConversationDetail> {
@@ -872,10 +986,14 @@ export function sendMessage(
   conversationId: string,
   content: string,
   skill?: string,
+  attachmentIds?: string[],
 ): Promise<{ runId: string; position: number }> {
+  const payload: { content: string; skill?: string; attachmentIds?: string[] } = { content };
+  if (skill) payload.skill = skill;
+  if (attachmentIds && attachmentIds.length > 0) payload.attachmentIds = attachmentIds;
   return apiRequest(`/api/conversations/${conversationId}/messages`, {
     method: "POST",
-    body: JSON.stringify(skill ? { content, skill } : { content }),
+    body: JSON.stringify(payload),
   });
 }
 
@@ -2223,6 +2341,9 @@ export interface LlmProviderModel {
   name: string;
   contextWindow: number;
   maxTokens: number;
+  reasoning?: boolean;
+  thinkingLevels?: ThinkingLevel[];
+  vision?: boolean;
 }
 
 export interface LlmProvider {
@@ -2242,7 +2363,10 @@ export interface LlmProviderInput {
   protocol: LlmProtocol;
   baseUrl: string;
   apiKey?: string;
-  models: Array<Pick<LlmProviderModel, "id" | "name">>;
+  models: Array<
+    Pick<LlmProviderModel, "id" | "name"> &
+      Partial<Pick<LlmProviderModel, "contextWindow" | "maxTokens" | "reasoning" | "thinkingLevels" | "vision">>
+  >;
   enabled?: boolean;
 }
 
@@ -2737,9 +2861,15 @@ export interface PublicShareImage {
   title: string;
 }
 
+export interface PublicShareAttachment {
+  fileName: string;
+  fileType: string;
+}
+
 export interface PublicShareMessage {
   role: "user" | "assistant";
   text: string;
+  attachments?: PublicShareAttachment[];
   sql?: string;
   columns?: Column[];
   rows?: unknown[][];

@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import type { ThinkingLevel } from "@datachat/shared";
 import { llmProviders } from "../schema.js";
 import type { Db } from "../client.js";
 
@@ -9,6 +10,9 @@ export interface LlmProviderModel {
   name: string;
   contextWindow: number;
   maxTokens: number;
+  reasoning?: boolean;
+  thinkingLevels?: ThinkingLevel[];
+  vision?: boolean;
 }
 
 export interface LlmProviderRow {

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bot, Pencil, Plus, RefreshCw, Trash2, X } from "lucide-react";
+import { DEFAULT_REASONING_THINKING_LEVELS } from "@datachat/shared";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { PageSpinner } from "../ui/spinner";
@@ -304,6 +305,9 @@ function ProviderEditor({
         name: model.name,
         contextWindow: model.contextWindow,
         maxTokens: model.maxTokens,
+        ...(model.reasoning !== undefined ? { reasoning: model.reasoning } : {}),
+        ...(model.thinkingLevels ? { thinkingLevels: model.thinkingLevels } : {}),
+        ...(model.vision !== undefined ? { vision: model.vision } : {}),
       }));
       if (existing) {
         return updateLlmProvider(existing.id, {
@@ -345,6 +349,35 @@ function ProviderEditor({
       ...current,
       selected: current.selected.map((model) =>
         model.id === id ? { ...model, contextWindow } : model,
+      ),
+    }));
+  };
+
+  const isReasoningEnabled = (model: LlmProviderModel): boolean =>
+    model.thinkingLevels?.some((level) => level !== "off") ?? Boolean(model.reasoning);
+
+  const toggleReasoning = (id: string) => {
+    const detected = tested.find((item) => item.id === id);
+    setDraft((current) => ({
+      ...current,
+      selected: current.selected.map((model) => {
+        if (model.id !== id) return model;
+        if (isReasoningEnabled(model)) {
+          return { ...model, reasoning: false, thinkingLevels: ["off"] };
+        }
+        const detectedLevels = detected?.thinkingLevels?.some((level) => level !== "off")
+          ? detected.thinkingLevels
+          : [...DEFAULT_REASONING_THINKING_LEVELS];
+        return { ...model, reasoning: true, thinkingLevels: detectedLevels };
+      }),
+    }));
+  };
+
+  const toggleVision = (id: string) => {
+    setDraft((current) => ({
+      ...current,
+      selected: current.selected.map((model) =>
+        model.id === id ? { ...model, vision: !model.vision } : model,
       ),
     }));
   };
@@ -489,26 +522,50 @@ function ProviderEditor({
                         </span>
                       </label>
                       {selected ? (
-                        <label className="flex shrink-0 items-center gap-1 text-[10px] text-muted">
-                          上下文
-                          <Input
-                            type="number"
-                            min={1}
-                            step={1}
-                            aria-label={`${model.name} 上下文大小（千 tokens）`}
-                            className="h-6 w-14 rounded bg-canvas px-1 text-right text-[11px] shadow-none"
-                            value={Math.max(1, Math.round(selected.contextWindow / 1000))}
-                            onChange={(event) => {
-                              const value = Number(event.target.value);
-                              if (Number.isFinite(value) && value > 0) {
-                                updateContext(model.id, Math.round(value * 1000));
-                              }
-                            }}
-                          />
-                          k
-                        </label>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <label className="flex cursor-pointer items-center gap-1 text-[10px] text-muted">
+                            <input
+                              type="checkbox"
+                              className="accent-[rgb(var(--brand))]"
+                              aria-label={`${model.name} 支持思考`}
+                              checked={isReasoningEnabled(selected)}
+                              onChange={() => toggleReasoning(model.id)}
+                            />
+                            思考
+                          </label>
+                          <label className="flex cursor-pointer items-center gap-1 text-[10px] text-muted">
+                            <input
+                              type="checkbox"
+                              className="accent-[rgb(var(--brand))]"
+                              aria-label={`${model.name} 支持视觉`}
+                              checked={Boolean(selected.vision)}
+                              onChange={() => toggleVision(model.id)}
+                            />
+                            视觉
+                          </label>
+                          <label className="flex items-center gap-1 text-[10px] text-muted">
+                            上下文
+                            <Input
+                              type="number"
+                              min={1}
+                              step={1}
+                              aria-label={`${model.name} 上下文大小（千 tokens）`}
+                              className="h-6 w-14 rounded bg-canvas px-1 text-right text-[11px] shadow-none"
+                              value={Math.max(1, Math.round(selected.contextWindow / 1000))}
+                              onChange={(event) => {
+                                const value = Number(event.target.value);
+                                if (Number.isFinite(value) && value > 0) {
+                                  updateContext(model.id, Math.round(value * 1000));
+                                }
+                              }}
+                            />
+                            k
+                          </label>
+                        </div>
                       ) : (
                         <span className="shrink-0 text-[10px] text-muted">
+                          {isReasoningEnabled(model) ? "思考 · " : ""}
+                          {model.vision ? "视觉 · " : ""}
                           {formatContext(model.contextWindow)}
                         </span>
                       )}

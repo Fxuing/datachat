@@ -82,4 +82,18 @@ describe("renderSystemPrompt", () => {
     expect(prompt).toContain("COUNT` / `SUM` / `AVG`");
     expect(prompt).toContain("truncated: true");
   });
+
+  it("labels document attachments and includes attachment + non-vision guidance", () => {
+    const docPrompt = renderSystemPrompt({
+      datasourceName: "财报.pdf",
+      datasourceType: "document",
+      database: "uploaded_attachments",
+      now,
+    });
+    expect(docPrompt).toContain("上传文档 / 图片附件");
+    expect(docPrompt).not.toContain("## SQLite 方言要点");
+    expect(docPrompt).toContain("read_attachment");
+    expect(docPrompt).toContain("inspect_attachment_image");
+    expect(docPrompt).toContain("未能解析");
+  });
 });

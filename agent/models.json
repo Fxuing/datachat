@@ -9,6 +9,7 @@
         {
           "id": "deepseek-ai/DeepSeek-V3.2",
           "name": "DeepSeek V3.2",
+          "reasoning": true,
           "input": ["text"],
           "contextWindow": 128000,
           "maxTokens": 8192,
@@ -17,6 +18,7 @@
         {
           "id": "zai-org/GLM-5.3",
           "name": "GLM-5.3",
+          "reasoning": true,
           "input": ["text"],
           "contextWindow": 128000,
           "maxTokens": 8192,
@@ -25,6 +27,7 @@
         {
           "id": "Qwen/Qwen3.8-27B",
           "name": "Qwen3.8 27B",
+          "reasoning": true,
           "input": ["text"],
           "contextWindow": 128000,
           "maxTokens": 8192,
@@ -33,6 +36,7 @@
         {
           "id": "moonshotai/Kimi-K2.7-Code",
           "name": "Kimi K2.7 Code",
+          "reasoning": true,
           "input": ["text"],
           "contextWindow": 128000,
           "maxTokens": 8192,

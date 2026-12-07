@@ -27,6 +27,8 @@ export interface AgentToolContext {
   runId: string;
   /** Per-conversation materialized skills (`data/skills/<conversationId>`). */
   skillsDir: string;
+  /** True when the active session model accepts image input blocks. */
+  modelSupportsVision?: boolean;
   /** Per-run department scope override (Open Platform endUser context). */
   scopeDepartmentOverride?: ScopeDepartmentOverride;
   /** Per-run tighter query limits override (Open Platform app policy). */

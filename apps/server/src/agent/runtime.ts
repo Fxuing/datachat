@@ -1,5 +1,6 @@
 import type { AgentSession, ModelRuntime } from "@earendil-works/pi-coding-agent";
-import type { RunEvent, RunSemanticContext } from "@datachat/shared";
+import type { RunAttachment, RunEvent, RunSemanticContext } from "@datachat/shared";
+import { buildAttachmentTurnContext } from "./attachment-context.js";
 import { resolveUserAccess } from "../auth/access.js";
 import { isMemoryEnabled } from "../db/repositories/user-memories.js";
 import type { AppConfig } from "../config.js";
@@ -23,7 +24,11 @@ import {
   type EventBridge,
   type UsageTotals,
 } from "./event-bridge.js";
-import { createAgentModelRuntime, resolveChatModel } from "./model-runtime.js";
+import {
+  MODEL_KEY_SEPARATOR,
+  createAgentModelRuntime,
+  resolveChatModel,
+} from "./model-runtime.js";
 import { QuestionBridge, type AskUserAnswerInput, type AskUserAnswerVerdict } from "./question-bridge.js";
 import type { ConversationPermissions } from "./resources.js";
 import { createConversationSession } from "./session.js";
@@ -42,6 +47,8 @@ export interface QueueJob {
   content: string;
   displayContent?: string;
   skill?: string;
+  attachments?: RunAttachment[];
+  attachmentIds?: string[];
   /** Per-run department scope override (Open Platform endUser context). */
   scopeDepartmentOverride?: ScopeDepartmentOverride;
   /** Per-run tighter query limits override (Open Platform app policy). */
@@ -70,6 +77,7 @@ export type ConversationSessionFactory = (input: {
 
 export interface ConversationRuntimeOptions {
   db: Db;
+  dataDir?: string;
   conversation: ConversationRow;
   userId: string;
   bus: RunEventBus;
@@ -85,6 +93,25 @@ export interface ConversationRuntimeOptions {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Compares the live Pi session model against `conversation.modelId`.
+ * Pi stores `provider` and bare `id` separately, whereas conversations store
+ * `provider::id` (or bare `id` in legacy/test cases).
+ */
+function liveSessionModelMatches(
+  liveModel: { provider?: unknown; id?: unknown } | undefined,
+  conversationModelId: string,
+): boolean {
+  if (!liveModel || typeof liveModel.id !== "string") return false;
+  if (typeof liveModel.provider === "string" && liveModel.provider.length > 0) {
+    return (
+      `${liveModel.provider}${MODEL_KEY_SEPARATOR}${liveModel.id}` === conversationModelId ||
+      liveModel.id === conversationModelId
+    );
+  }
+  return liveModel.id === conversationModelId;
 }
 
 /**
@@ -138,6 +165,7 @@ export class ConversationRuntime {
   readonly conversationId: string;
 
   private readonly db: Db;
+  private readonly dataDir: string | undefined;
   private readonly userId: string;
   private readonly bus: RunEventBus;
   private readonly createSession: ConversationSessionFactory;
@@ -164,6 +192,7 @@ export class ConversationRuntime {
 
   constructor(options: ConversationRuntimeOptions) {
     this.db = options.db;
+    this.dataDir = options.dataDir;
     this.conversation = options.conversation;
     this.conversationId = options.conversation.id;
     this.userId = options.userId;
@@ -275,6 +304,7 @@ export class ConversationRuntime {
       payload: {
         content: job.displayContent ?? job.content,
         ...(job.skill ? { skill: job.skill } : {}),
+        ...(job.attachments?.length ? { attachments: job.attachments } : {}),
       },
     });
 
@@ -293,10 +323,13 @@ export class ConversationRuntime {
         return;
       }
 
+      const liveModelInput = (bundle.session.model as { input?: unknown } | undefined)?.input;
+      const modelSupportsVision = Array.isArray(liveModelInput) && liveModelInput.includes("image");
       if (bundle.toolContext) {
         bundle.toolContext.runId = job.runId;
         bundle.toolContext.scopeDepartmentOverride = job.scopeDepartmentOverride;
         bundle.toolContext.queryLimitsOverride = job.queryLimitsOverride;
+        bundle.toolContext.modelSupportsVision = modelSupportsVision;
       }
 
       bridge = bridgeSessionEvents({
@@ -318,7 +351,27 @@ export class ConversationRuntime {
         },
       });
 
-      await bundle.session.prompt(job.content);
+      const resolvedDataDir = this.dataDir ?? bundle.toolContext?.config?.dataDir;
+      const attachmentContext = resolvedDataDir
+        ? await buildAttachmentTurnContext({
+            db: this.db,
+            dataDir: resolvedDataDir,
+            conversationId: this.conversationId,
+            turnAttachmentIds: job.attachmentIds,
+            modelSupportsVision,
+          })
+        : { promptPrefix: "", images: [] };
+      const finalPrompt = attachmentContext.promptPrefix
+        ? `${attachmentContext.promptPrefix}${job.content}`
+        : job.content;
+      if (attachmentContext.images.length > 0) {
+        type PromptImageList = NonNullable<Parameters<AgentSession["prompt"]>[1]>["images"];
+        await bundle.session.prompt(finalPrompt, {
+          images: attachmentContext.images as PromptImageList,
+        });
+      } else {
+        await bundle.session.prompt(finalPrompt);
+      }
       // Flush any buffered delta frames before emitting run_end when the session
       // settles without an explicit agent_end event.
       bridge.stop();
@@ -347,8 +400,10 @@ export class ConversationRuntime {
     this.conversation = conversation;
 
     if (this.sessionBundle) {
-      const liveModelId = this.sessionBundle.session.model?.id ?? null;
-      if (conversation.modelId && liveModelId !== conversation.modelId) {
+      if (
+        conversation.modelId &&
+        !liveSessionModelMatches(this.sessionBundle.session.model, conversation.modelId)
+      ) {
         // PATCH /conversations/:id changed the model: drop the live Pi session but
         // keep the same session file so the transcript carries over.
         await this.disposeSession();
@@ -717,6 +772,7 @@ export class RuntimeManager {
 
     const runtime = new ConversationRuntime({
       db: this.db,
+      dataDir: this.config.dataDir,
       conversation,
       userId,
       bus: this.bus,

@@ -783,4 +783,38 @@ describe("MessageItem", () => {
     // Trace is folded by default and derived result must NOT render as a standalone card below the reply.
     expect(screen.queryByText("查询结果")).not.toBeInTheDocument();
   });
+
+  it("renders user message attachment chips and opens preview on click", async () => {
+    const user = userEvent.setup();
+    const onPreviewAttachment = vi.fn();
+    render(
+      <MemoryRouter>
+        <MessageItem
+          onPreviewAttachment={onPreviewAttachment}
+          message={message({
+            status: "ok",
+            user: {
+              content: "帮我看看这份文档",
+              attachments: [
+                {
+                  id: "att-1",
+                  fileName: "年度复盘.docx",
+                  fileType: "docx",
+                  sizeBytes: 12_288,
+                  imageCount: 2,
+                  hasVisualContent: true,
+                },
+              ],
+            },
+            assistant: { content: "已阅读文档。" },
+          })}
+        />
+      </MemoryRouter>,
+    );
+
+    const chip = screen.getByRole("button", { name: /年度复盘\.docx/ });
+    expect(chip).toHaveTextContent("12.0 KB · 2 图");
+    await user.click(chip);
+    expect(onPreviewAttachment).toHaveBeenCalledWith("att-1");
+  });
 });

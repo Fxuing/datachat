@@ -12,6 +12,7 @@ import {
   chartTitleFromSpec,
 } from "../components/chat/ChartCard";
 import { ImageCard, imageTitleFromSpec } from "../components/chat/ImageCard";
+import { AttachmentTypeIcon } from "../components/chat/attachment-ui";
 import { ConversationMinimap, type MinimapTurn } from "../components/chat/ConversationMinimap";
 import { ReportToc, useReportTocActive } from "../components/report/ReportToc";
 import { PageSpinner } from "../components/ui/spinner";
@@ -234,8 +235,21 @@ function PublicMessage({
   if (message.role === "user") {
     return (
       <div className="flex justify-end">
-        <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-sm bg-ink px-4 py-2.5 text-sm text-canvas shadow-sm">
-          {message.text}
+        <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-ink px-4 py-2.5 text-sm text-canvas shadow-sm">
+          {message.attachments && message.attachments.length > 0 ? (
+            <div className="mb-1.5 flex flex-wrap gap-1.5">
+              {message.attachments.map((att, index) => (
+                <span
+                  key={`${att.fileName}-${index}`}
+                  className="inline-flex items-center gap-1 rounded-md bg-white/10 px-2 py-0.5 text-[11px] text-white/90"
+                >
+                  <AttachmentTypeIcon fileType={att.fileType} className="h-3 w-3 shrink-0" />
+                  <span className="max-w-[12rem] truncate">{att.fileName}</span>
+                </span>
+              ))}
+            </div>
+          ) : null}
+          <div className="whitespace-pre-wrap">{message.text}</div>
         </div>
       </div>
     );

@@ -4,6 +4,7 @@ import type { FastifyInstance } from "fastify";
 import { loadConfig } from "./config.js";
 import { buildApp } from "./app.js";
 import { RuntimeManager } from "./agent/runtime.js";
+import { ModelRuntimeManager } from "./agent/model-runtime.js";
 import { PoolRegistry } from "./agent/datasource/pool.js";
 import { ArtifactStore } from "./services/artifacts.js";
 import { createDb } from "./db/client.js";
@@ -50,12 +51,14 @@ try {
   );
   await artifacts.init();
   pools = new PoolRegistry(drivers);
+  const modelRuntime = new ModelRuntimeManager(appConfig, handle.db);
   const agentRuntime = new RuntimeManager({
     config: appConfig,
     db: handle.db,
     pools,
     artifacts,
     drivers,
+    getModelRuntime: () => modelRuntime.get(),
   });
   retention = createRetentionService({
     db: handle.db,
@@ -76,6 +79,7 @@ try {
     artifacts,
     pools,
     drivers,
+    modelRuntime,
     agentRuntime,
     retention,
     scheduledTasks,

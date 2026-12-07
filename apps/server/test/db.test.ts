@@ -24,6 +24,7 @@ const JOURNAL_PATH = path.join(SOURCE_MIGRATIONS_DIR, "meta", "_journal.json");
 
 const APP_TABLES = [
   "artifacts",
+  "conversation_attachments",
   "conversation_file_tables",
   "conversation_files",
   "conversations",
@@ -56,6 +57,7 @@ const APP_TABLES = [
   "reports",
   "role_permissions",
   "roles",
+  "run_attachments",
   "run_feedback",
   "run_events",
   "runs",
@@ -77,6 +79,10 @@ const APP_TABLES = [
 
 const INTEGRITY_INDEXES: Record<string, string[]> = {
   artifacts: ["artifacts_run_idx", "artifacts_user_idx"],
+  conversation_attachments: [
+    "conversation_attachments_conversation_idx",
+    "conversation_attachments_user_idx",
+  ],
   conversation_file_tables: [
     "conversation_file_tables_conv_name_unique",
     "conversation_file_tables_conversation_idx",
@@ -134,6 +140,7 @@ const INTEGRITY_INDEXES: Record<string, string[]> = {
     "query_audit_created_idx",
   ],
   roles: ["roles_name_unique"],
+  run_attachments: ["run_attachments_attachment_idx"],
   semantic_metrics: ["semantic_metrics_ds_name_unique", "semantic_metrics_ds_enabled_idx"],
   semantic_relations: [
     "semantic_relations_ds_edge_unique",
@@ -347,8 +354,8 @@ describe("database lifecycle", () => {
     expect(migrateDb(handle.db, { migrationsFolder: v0Dir })).toBe(1);
     insertRawUser(handle.sqlite, { id: "legacy-admin", username: "legacy", role: "admin" });
 
-    expect(migrateDb(handle.db)).toBe(32);
-    expect(migrateDb(handle.db)).toBe(32);
+    expect(migrateDb(handle.db)).toBe(33);
+    expect(migrateDb(handle.db)).toBe(33);
 
     expect(findUserByUsername(handle.db, "legacy")?.id).toBe("legacy-admin");
     expect(indexNames(handle.sqlite)).toContain("users_username_nocase_unique");

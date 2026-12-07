@@ -128,4 +128,76 @@ describe("Composer", () => {
     await browser.keyboard("{Backspace}");
     expect(screen.queryByText(/技能 · churn/)).not.toBeInTheDocument();
   });
+
+  it("shows non-vision warning banner with one-click switch and allows sending attachment without text", async () => {
+    const onModelChange = vi.fn();
+    const { onSend } = renderComposer({
+      models: [
+        {
+          id: "prov::text-model",
+          modelId: "text-model",
+          providerId: "prov",
+          providerName: "Test",
+          name: "Text Only",
+          contextWindow: 128_000,
+          maxTokens: 8_192,
+          vision: false,
+        },
+        {
+          id: "prov::vision-model",
+          modelId: "vision-model",
+          providerId: "prov",
+          providerName: "Test",
+          name: "Vision Pro",
+          contextWindow: 128_000,
+          maxTokens: 8_192,
+          vision: true,
+        },
+      ],
+      modelId: "prov::text-model",
+      modelPickerDisabled: false,
+      onModelChange,
+      onAddAttachments: vi.fn(),
+      pendingAttachments: [
+        {
+          localId: "a1",
+          fileName: "scan.pdf",
+          status: "ready",
+          summary: {
+            id: "att-1",
+            conversationId: null,
+            fileName: "scan.pdf",
+            fileType: "pdf",
+            mimeType: "application/pdf",
+            sizeBytes: 2048,
+            status: "ready",
+            pageCount: 2,
+            charCount: 100,
+            tableCount: 0,
+            imageCount: 1,
+            scannedPages: [2],
+            hasVisualContent: true,
+            outline: [],
+            tables: [],
+            images: [],
+            warnings: [],
+            summary: "scan",
+            error: null,
+            createdAt: 1,
+          },
+        },
+      ],
+    });
+    const browser = userEvent.setup();
+
+    expect(screen.getByRole("button", { name: "上传附件" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("不支持视觉");
+    expect(screen.getByRole("status")).toHaveTextContent("第 2 页扫描件");
+
+    await browser.click(screen.getByRole("button", { name: "切换视觉模型" }));
+    expect(onModelChange).toHaveBeenCalledWith("prov::vision-model");
+
+    await browser.click(screen.getByRole("button", { name: "发送" }));
+    expect(onSend).toHaveBeenCalledWith("请分析我上传的附件内容", undefined);
+  });
 });

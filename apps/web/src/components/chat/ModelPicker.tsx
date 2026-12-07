@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, Eye } from "lucide-react";
+import { clampThinkingLevelToSupported, type ThinkingLevel } from "@datachat/shared";
 import { Button } from "../ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
@@ -55,8 +56,19 @@ export function ModelPicker({
   const selected =
     models.find((model) => model.id === modelId) ??
     models.find((model) => model.modelId === modelId);
+  const supportedLevels: readonly ThinkingLevel[] =
+    selected?.thinkingLevels && selected.thinkingLevels.length > 0
+      ? selected.thinkingLevels
+      : selected?.reasoning === false
+        ? ["off"]
+        : THINKING_LEVELS.map((level) => level.value);
+  const supportsThinking = supportedLevels.some((level) => level !== "off");
+  const effectiveThinkingLevel = clampThinkingLevelToSupported(thinkingLevel, supportedLevels);
+  const visibleThinkingLevels = THINKING_LEVELS.filter((level) =>
+    supportedLevels.includes(level.value),
+  );
   const thinkingLabel =
-    THINKING_LEVELS.find((level) => level.value === thinkingLevel)?.label ?? "关闭";
+    THINKING_LEVELS.find((level) => level.value === effectiveThinkingLevel)?.label ?? "关闭";
   const label =
     status === "loading"
       ? "加载模型…"
@@ -79,8 +91,12 @@ export function ModelPicker({
           className="h-8 max-w-[15rem] shrink-0 gap-1 rounded-lg px-2 text-[11px] font-normal text-inksoft"
         >
           <span className="truncate">{label}</span>
-          <span className="shrink-0 text-muted">{" · "}</span>
-          <span className="shrink-0">{thinkingLabel}</span>
+          {supportsThinking ? (
+            <>
+              <span className="shrink-0 text-muted">{" · "}</span>
+              <span className="shrink-0">{thinkingLabel}</span>
+            </>
+          ) : null}
           <ChevronDown className="h-3 w-3 shrink-0 opacity-60" />
         </Button>
         </PopoverTrigger>
@@ -111,6 +127,19 @@ export function ModelPicker({
                     )}
                   >
                     <span className="flex-1 truncate">{model.name}</span>
+                    {model.vision ? (
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span
+                            className="inline-flex shrink-0 items-center text-muted"
+                            aria-label="支持视觉"
+                          >
+                            <Eye className="h-3 w-3" />
+                          </span>
+                        </TooltipTrigger>
+                        <TooltipContent side="left">支持视觉（可解析图片与扫描件）</TooltipContent>
+                      </Tooltip>
+                    ) : null}
                     {active ? <Check className="h-3.5 w-3.5 shrink-0" /> : null}
                   </button>
                 );
@@ -122,29 +151,38 @@ export function ModelPicker({
         <p className="px-1 pb-1 text-[10px] font-medium uppercase tracking-wide text-muted">
           思考等级
         </p>
-        <div className="grid grid-cols-4 gap-1">
-          {THINKING_LEVELS.map((level) => {
-            const active = level.value === thinkingLevel;
-            return (
-              <button
-                key={level.value}
-                type="button"
-                onClick={() => {
-                  onThinkingChange(level.value);
-                  setOpen(false);
-                }}
-                className={cn(
-                  "rounded-md px-1.5 py-1 text-[11px] transition-colors",
-                  active
-                    ? "bg-brand text-white"
-                    : "text-inksoft hover:bg-subtle",
-                )}
-              >
-                {level.label}
-              </button>
-            );
-          })}
-        </div>
+        {supportsThinking ? (
+          <div
+            className={cn(
+              "grid gap-1",
+              visibleThinkingLevels.length <= 3 ? "grid-cols-3" : "grid-cols-4",
+            )}
+          >
+            {visibleThinkingLevels.map((level) => {
+              const active = level.value === effectiveThinkingLevel;
+              return (
+                <button
+                  key={level.value}
+                  type="button"
+                  onClick={() => {
+                    onThinkingChange(level.value);
+                    setOpen(false);
+                  }}
+                  className={cn(
+                    "rounded-md px-1.5 py-1 text-[11px] transition-colors",
+                    active
+                      ? "bg-brand text-white"
+                      : "text-inksoft hover:bg-subtle",
+                  )}
+                >
+                  {level.label}
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="px-1 py-0.5 text-[11px] text-muted">当前模型不支持思考档位</p>
+        )}
       </PopoverContent>
       </Popover>
       <TooltipContent side="top" align="start">

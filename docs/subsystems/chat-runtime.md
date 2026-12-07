@@ -8,8 +8,9 @@
 | --- | --- | --- |
 | 入队 | 创建 run、拒绝满队列、返回位置 | [`conversations.ts`](../../apps/server/src/routes/conversations.ts)、[`RuntimeManager`](../../apps/server/src/agent/runtime.ts) |
 | 单会话队列 | 串行执行 run、保留 Pi 会话、中止/释放 | [`ConversationRuntime`](../../apps/server/src/agent/runtime.ts) |
-| 会话 | 解析模型/资源、构建工具、绑定扩展 | [`session.ts`](../../apps/server/src/agent/session.ts)、[`resources.ts`](../../apps/server/src/agent/resources.ts) |
+| 会话 | 解析模型/资源、构建工具、绑定扩展 | [`session.ts`](../../apps/server/src/agent/session.ts)、[`resources.ts`](../../apps/server/src/agent/resources.ts)、[`model-capabilities.ts`](../../apps/server/src/services/model-capabilities.ts) |
 | 事件桥 | 把 Pi 事件转换成共享 `RunEvent`、持久化、发布 | [`event-bridge.ts`](../../apps/server/src/agent/event-bridge.ts)、[`event-bus.ts`](../../apps/server/src/agent/event-bus.ts) |
+| 附件解析与存储 | 校验并解析 Word/PDF/文本/图片、按需渲染 PDF 页图、注入本轮上下文与视觉图 | [`attachment-parser.ts`](../../apps/server/src/services/attachment-parser.ts)、[`attachment-store.ts`](../../apps/server/src/services/attachment-store.ts)、[`attachment-context.ts`](../../apps/server/src/agent/attachment-context.ts)、[`attachments.ts` 工具](../../apps/server/src/agent/tools/attachments.ts) |
 | 回放 | 按序号读取 `run_events` | [`run-events.ts`](../../apps/server/src/db/repositories/run-events.ts) |
 | SSE | 先回放再订阅、保活、清理 | [`runs.ts`](../../apps/server/src/routes/runs.ts) |
 | Web 消费端 | 重连并合并实时/历史状态 | [`useRunStream.ts`](../../apps/web/src/hooks/useRunStream.ts) |
@@ -37,7 +38,9 @@
 - **中止是协作式的。** 路由调用 `runtime.abort`；会话被中止，队列项被移除。还在排队（未活跃）的 run 会立即结束。
 - **会话来源分离。** `conversations.source_kind` 区分 `'datasource'`（`datasource_id` 必非空）与 `'file'`（`datasource_id` 为空，表元数据存于 `conversation_files` / `conversation_file_tables`，数据存于 `DATA_DIR/files/<conversationId>/data.sqlite`）。文件会话不走数据库范围过滤，技能（`skills.ts`）与 MCP（`mcp.ts`）仅加载全局配置；记忆保存/提取在无数据源时归为全局（且跳过临时的 `fact`）。
 - **文件表动态可见。** `db_schema` 在文件会话每次执行时实时读取 `conversation_file_tables`，通过 `POST /api/conversations/:id/files` 追加上传文件后下一轮立即可查询、无需重建会话。删除会话与清理任务会同步删除 `DATA_DIR/files/<conversationId>` 与会话工作区目录。
+- **通用文档与图片附件（多模态 + 无视觉降级）。** 任意会话（含无数据源的独立文档会话 `source_kind = 'file'`）均可挂载 `.docx`、`.pdf`、`.md`、`.txt` 及 `.png`/`.jpg`/`.webp` 附件（经 Magic Bytes 校验，原文件、解析块/提取表 `parsed.json` 与图片/PDF 按需渲染页图落盘在 `DATA_DIR/attachments/<attachmentId>/`，SQLite `conversation_attachments` / `run_attachments` 只存元数据）。发送消息可携带 `attachmentIds`，并在 `user_message.attachments` 持久化轻量元数据供刷新回放（公开分享仅投影 `fileName` 与 `fileType`，不暴露下载入口）。运行时由 [`attachment-context.ts`](../../apps/server/src/agent/attachment-context.ts) 按模型 `vision` 能力分发：多模态模型通过 `session.prompt(text, { images })` 自动看图并可用 `inspect_attachment_image` 按需查看插图或扫描页；纯文本模型收到 `<vision_unavailable>` 说明并被硬性要求告知用户未解析的图片/扫描页。大文档通过 `list_attachments` / `read_attachment` / `search_attachment` 渐进读取，提取出的表格也可作为输入传入 `python_analyze`。删除会话与保留清理会同步回收附件目录与 24 小时未绑定草稿。
 - **会话资源是快照。** 技能/MCP/报告/导出/脚本与代码分析工具（含 `export.data` 控制的 `create_excel`、`skill.script.run` 控制的 `run_skill_script` 及 `analysis.code.run` + `CODE_ANALYSIS_ENABLED` 控制的 `python_analyze`）在创建会话时装配（开放平台会话固定禁用 `export`、`skillScripts` 与 `codeAnalysis`）。之后的权限变化影响新请求，但不会改变已有工具集（工具执行期还会再次按数据库权限校验）；契约要求立即生效时，重建会话。
+- **会话模型目录共享与自动思考/视觉能力解析。** 生产入口（[`index.ts`](../../apps/server/src/index.ts)）与 HTTP 路由（[`app.ts`](../../apps/server/src/app.ts)）共享同一个 `ModelRuntimeManager`，后台增删改模型服务后通过 `invalidate()` 立即对后续会话生效，无需重启；`ConversationRuntime` 按规范键 `provider::id` 比对活跃会话模型（兼容测试中的裸 `id`），避免多轮对话每轮误判重建会话。模型思考能力（`reasoning` 与 `thinkingLevels`）及视觉多模态能力（`vision`）由 [`model-capabilities.ts`](../../apps/server/src/services/model-capabilities.ts) 按「已保存/管理员覆写 → 上游 `/models` 元数据 → Pi 内置模型目录 → 模型 ID 家族启发式」自动推导（未知模型 `vision` 默认 `false`），由 `syncModelCatalog` 写入 `data/agent/models.json`（含 `thinkingLevelMap` 与 `input: ["text", "image"] | ["text"]`），经 `GET /api/models` 暴露给前端并在 Pi `AgentSession` 内按能力钳制思考等级与多模态看图行为。
 - **队列满是对客户端可见的错误。** 路由把 run 标记为失败并返回稳定错误码；不要静默丢弃消息。
 - **建议追问独立于 `run_events`。** `GET /api/runs/:id/suggestions` 校验运行归属与 `runScopeVisible` 后，用无工具、关闭思考的独立会话生成最多 3 条追问并缓存到 `runs.suggestions_json`（同 `runId` 并发去重）；仅针对成功的聊天轮次按需触发，不向 `run_events` 追加事件以保持 `run_end` 为终止事件，也不在定时任务或错误/中止轮次额外调用模型。
 

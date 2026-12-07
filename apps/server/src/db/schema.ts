@@ -422,6 +422,53 @@ export const conversationFileTables = sqliteTable(
   ],
 );
 
+export const conversationAttachments = sqliteTable(
+  "conversation_attachments",
+  {
+    id: text("id").primaryKey(),
+    conversationId: text("conversation_id"),
+    userId: text("user_id").notNull(),
+    fileName: text("file_name").notNull(),
+    fileType: text("file_type", { enum: ["docx", "pdf", "txt", "md", "image"] }).notNull(),
+    mimeType: text("mime_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    status: text("status", { enum: ["ready", "error"] }).notNull().default("ready"),
+    pageCount: integer("page_count").notNull().default(0),
+    charCount: integer("char_count").notNull().default(0),
+    tableCount: integer("table_count").notNull().default(0),
+    imageCount: integer("image_count").notNull().default(0),
+    scannedPagesJson: text("scanned_pages_json").notNull().default("[]"),
+    hasVisualContent: integer("has_visual_content").notNull().default(0),
+    outlineJson: text("outline_json").notNull().default("[]"),
+    tablesMetaJson: text("tables_meta_json").notNull().default("[]"),
+    imagesMetaJson: text("images_meta_json").notNull().default("[]"),
+    warningsJson: text("warnings_json").notNull().default("[]"),
+    summary: text("summary"),
+    error: text("error"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [
+    index("conversation_attachments_conversation_idx").on(t.conversationId, t.createdAt),
+    index("conversation_attachments_user_idx").on(t.userId, t.createdAt),
+    check("conversation_attachments_type_check", sql`${t.fileType} in ('docx', 'pdf', 'txt', 'md', 'image')`),
+    check("conversation_attachments_status_check", sql`${t.status} in ('ready', 'error')`),
+    check("conversation_attachments_visual_check", sql`${t.hasVisualContent} in (0, 1)`),
+  ],
+);
+
+export const runAttachments = sqliteTable(
+  "run_attachments",
+  {
+    runId: text("run_id").notNull(),
+    attachmentId: text("attachment_id").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.runId, t.attachmentId] }),
+    index("run_attachments_attachment_idx").on(t.attachmentId),
+  ],
+);
+
 export const fileDatasets = sqliteTable(
   "file_datasets",
   {

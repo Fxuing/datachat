@@ -1,7 +1,16 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import type { Db } from "../client.js";
-import { artifacts, conversationFiles, conversationFileTables, conversations, runEvents, runs } from "../schema.js";
+import {
+  artifacts,
+  conversationAttachments,
+  conversationFiles,
+  conversationFileTables,
+  conversations,
+  runAttachments,
+  runEvents,
+  runs,
+} from "../schema.js";
 
 export type ConversationRow = typeof conversations.$inferSelect;
 export type ConversationSourceKind = ConversationRow["sourceKind"];
@@ -143,6 +152,27 @@ export function touchConversation(db: Db, id: string, at: number = Date.now()): 
  */
 export function deleteConversation(db: Db, id: string): void {
   db.transaction((tx) => {
+    const attachmentIds = tx
+      .select({ id: conversationAttachments.id })
+      .from(conversationAttachments)
+      .where(eq(conversationAttachments.conversationId, id))
+      .all()
+      .map((row) => row.id);
+    if (attachmentIds.length > 0) {
+      tx.delete(runAttachments)
+        .where(inArray(runAttachments.attachmentId, attachmentIds))
+        .run();
+    }
+    const runIds = tx
+      .select({ id: runs.id })
+      .from(runs)
+      .where(eq(runs.conversationId, id))
+      .all()
+      .map((row) => row.id);
+    if (runIds.length > 0) {
+      tx.delete(runAttachments).where(inArray(runAttachments.runId, runIds)).run();
+    }
+    tx.delete(conversationAttachments).where(eq(conversationAttachments.conversationId, id)).run();
     tx.delete(runEvents).where(eq(runEvents.conversationId, id)).run();
     tx.delete(runs).where(eq(runs.conversationId, id)).run();
     tx.delete(artifacts).where(eq(artifacts.conversationId, id)).run();

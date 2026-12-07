@@ -10,6 +10,12 @@ import { createPythonAnalyzeTool } from "./python-analyze.js";
 import { createReportTool } from "./create-report.js";
 import { createRunSkillScriptTool } from "./run-skill-script.js";
 import { createSandboxReadTool } from "./sandbox-read.js";
+import {
+  createInspectAttachmentImageTool,
+  createListAttachmentsTool,
+  createReadAttachmentTool,
+  createSearchAttachmentTool,
+} from "./attachments.js";
 
 /**
  * Tools available to the DataChat agent. Every tool closes over the current
@@ -37,6 +43,10 @@ export function buildAgentTools(
     createDbExplainTool(ctx) as ToolDefinition,
     createMakeChartTool(ctx) as ToolDefinition,
     createListArtifactsTool(ctx) as ToolDefinition,
+    createListAttachmentsTool(ctx) as ToolDefinition,
+    createReadAttachmentTool(ctx) as ToolDefinition,
+    createSearchAttachmentTool(ctx) as ToolDefinition,
+    createInspectAttachmentImageTool(ctx) as ToolDefinition,
   ];
   if (options.canCreateReports === true) {
     tools.push(createReportTool(ctx) as ToolDefinition);

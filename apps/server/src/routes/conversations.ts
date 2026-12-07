@@ -1,5 +1,6 @@
 import { rm } from "node:fs/promises";
 import path from "node:path";
+import { THINKING_LEVELS, type RunAttachment } from "@datachat/shared";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
@@ -14,6 +15,14 @@ import {
   touchConversation,
 } from "../db/repositories/conversations.js";
 import { findDatasource } from "../db/repositories/datasources.js";
+import {
+  bindAttachmentsToConversation,
+  linkRunAttachments,
+  listAttachmentsByIds,
+  listRunAttachmentIds,
+  toConversationAttachmentSummary,
+  type ConversationAttachmentRow,
+} from "../db/repositories/conversation-attachments.js";
 import { canAccessDatasource } from "../auth/access.js";
 import { permissionDeniedBody } from "../auth/guard.js";
 import { appendRunEvent, findRunEvent } from "../db/repositories/run-events.js";
@@ -58,22 +67,44 @@ const listQuerySchema = z.object({
   before: z.string().trim().min(1).optional(),
   q: z.string().trim().max(100).optional(),
 });
-const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 const createBodySchema = z.object({
   datasourceId: z.string().uuid(),
   title: z.string().trim().min(1).max(100).optional(),
   modelId: z.string().trim().min(1).max(200).optional(),
   thinkingLevel: z.enum(THINKING_LEVELS).optional(),
+  attachmentIds: z.array(z.string().uuid()).max(20).optional(),
 });
 const updateBodySchema = z.object({
   title: z.string().trim().max(100).optional(),
   modelId: z.string().trim().min(1).max(200).optional(),
   thinkingLevel: z.enum(THINKING_LEVELS).optional(),
 });
-const messageBodySchema = z.object({
-  content: z.string().trim().min(1).max(8_000),
-  skill: z.string().trim().min(1).max(100).optional(),
-});
+const messageBodySchema = z
+  .object({
+    content: z.string().trim().max(8_000).default(""),
+    skill: z.string().trim().min(1).max(100).optional(),
+    attachmentIds: z.array(z.string().uuid()).max(10).optional(),
+  })
+  .refine(
+    (data) => data.content.length > 0 || (data.attachmentIds?.length ?? 0) > 0,
+    "请输入问题或上传附件",
+  );
+
+function toRunAttachmentPayload(row: ConversationAttachmentRow): RunAttachment {
+  const summary = toConversationAttachmentSummary(row);
+  return {
+    id: summary.id,
+    fileName: summary.fileName,
+    fileType: summary.fileType,
+    sizeBytes: summary.sizeBytes,
+    ...(summary.pageCount > 0 ? { pageCount: summary.pageCount } : {}),
+    ...(summary.imageCount > 0 ? { imageCount: summary.imageCount } : {}),
+    ...(summary.scannedPages.length > 0
+      ? { scannedPagesCount: summary.scannedPages.length }
+      : {}),
+    ...(summary.hasVisualContent ? { hasVisualContent: true } : {}),
+  };
+}
 
 function error(code: string, message: string) {
   return { error: { code, message } };
@@ -196,12 +227,29 @@ export async function conversationRoutes(
           })) ?? undefined;
       }
 
-      const conversation = createConversation(opts.db, {
-        userId: user.sub,
-        datasourceId: datasource.id,
-        title: body.data.title ?? null,
-        modelId: modelId ?? null,
-        thinkingLevel: body.data.thinkingLevel,
+      const attachmentIds = [...new Set(body.data.attachmentIds ?? [])];
+      if (attachmentIds.length > 0) {
+        const attachmentRows = listAttachmentsByIds(opts.db, attachmentIds, user.sub);
+        if (attachmentRows.length !== attachmentIds.length) {
+          return reply.code(404).send(error("NOT_FOUND", "部分附件不存在或无权访问"));
+        }
+        if (attachmentRows.some((row) => row.conversationId !== null)) {
+          return reply.code(400).send(error("VALIDATION", "部分附件已绑定到其他会话"));
+        }
+      }
+
+      const conversation = opts.db.transaction((tx) => {
+        const created = createConversation(tx, {
+          userId: user.sub,
+          datasourceId: datasource.id,
+          title: body.data.title ?? null,
+          modelId: modelId ?? null,
+          thinkingLevel: body.data.thinkingLevel,
+        });
+        if (attachmentIds.length > 0) {
+          bindAttachmentsToConversation(tx, attachmentIds, created.id, user.sub);
+        }
+        return created;
       });
       return reply.code(201).send({ conversation: toConversationResponse(conversation) });
     },
@@ -335,7 +383,7 @@ export async function conversationRoutes(
       }
 
       await opts.runtime.remove(conversation.id);
-      await deleteConversationFiles(opts.artifacts, conversation, opts.config.dataDir);
+      await deleteConversationFiles(opts.artifacts, conversation, opts.config.dataDir, opts.db);
       if (conversation.piSessionFile) {
         const dataRoot = path.resolve(opts.config.dataDir);
         const sessionFile = path.resolve(conversation.piSessionFile);
@@ -366,7 +414,29 @@ export async function conversationRoutes(
         return reply.code(404).send(error("NOT_FOUND", "会话不存在"));
       }
 
-      const content = body.data.content;
+      const attachmentIds = [...new Set(body.data.attachmentIds ?? [])];
+      let runAttachmentPayloads: RunAttachment[] = [];
+      if (attachmentIds.length > 0) {
+        const attachmentRows = listAttachmentsByIds(opts.db, attachmentIds, user.sub);
+        if (attachmentRows.length !== attachmentIds.length) {
+          return reply.code(404).send(error("NOT_FOUND", "部分附件不存在或无权访问"));
+        }
+        const foreignConv = attachmentRows.find(
+          (row) => row.conversationId !== null && row.conversationId !== conversation.id,
+        );
+        if (foreignConv) {
+          return reply.code(400).send(error("VALIDATION", "部分附件属于其他会话"));
+        }
+        bindAttachmentsToConversation(opts.db, attachmentIds, conversation.id, user.sub);
+        const byId = new Map(attachmentRows.map((row) => [row.id, row]));
+        runAttachmentPayloads = attachmentIds
+          .map((id) => byId.get(id))
+          .filter((row): row is ConversationAttachmentRow => Boolean(row))
+          .map(toRunAttachmentPayload);
+      }
+
+      const rawContent = body.data.content;
+      const content = rawContent || "请分析我上传的附件内容";
       if (body.data.skill && !request.access!.permissions.has("skill.use")) {
         return reply.code(403).send(permissionDeniedBody("skill.use"));
       }
@@ -394,11 +464,15 @@ export async function conversationRoutes(
         userId: user.sub,
         modelId: conversation.modelId,
       });
+      if (attachmentIds.length > 0) {
+        linkRunAttachments(opts.db, run.id, attachmentIds);
+      }
       touchConversation(opts.db, conversation.id);
 
       if (!conversation.title) {
+        const titleSource = rawContent || runAttachmentPayloads[0]?.fileName || content;
         updateConversation(opts.db, conversation.id, {
-          title: content.replace(/\s+/g, " ").slice(0, 40),
+          title: titleSource.replace(/\s+/g, " ").slice(0, 40),
         });
       }
 
@@ -409,6 +483,9 @@ export async function conversationRoutes(
           content: promptContent,
           displayContent: content,
           ...(skill ? { skill: skill.name } : {}),
+          ...(runAttachmentPayloads.length > 0
+            ? { attachments: runAttachmentPayloads, attachmentIds }
+            : {}),
         });
       } catch (enqueueError) {
         request.log.error({ err: enqueueError, runId: run.id }, "failed to enqueue run");
@@ -483,12 +560,23 @@ export async function conversationRoutes(
         return reply.code(429).send(error("RATE_LIMITED", "当前会话排队消息过多，请稍后再试"));
       }
 
+      const retryAttachmentIds = listRunAttachmentIds(opts.db, failed.id);
+      const retryAttachmentRows = listAttachmentsByIds(opts.db, retryAttachmentIds, user.sub);
+      const retryAttachmentById = new Map(retryAttachmentRows.map((row) => [row.id, row]));
+      const retryRunAttachments = retryAttachmentIds
+        .map((id) => retryAttachmentById.get(id))
+        .filter((row): row is ConversationAttachmentRow => Boolean(row))
+        .map(toRunAttachmentPayload);
+
       const run = createRun(opts.db, {
         conversationId: conversation.id,
         userId: user.sub,
         modelId: conversation.modelId,
         retryOfRunId: failed.id,
       });
+      if (retryAttachmentIds.length > 0) {
+        linkRunAttachments(opts.db, run.id, retryAttachmentIds);
+      }
       touchConversation(opts.db, conversation.id);
 
       let position: number;
@@ -498,6 +586,12 @@ export async function conversationRoutes(
           content: promptContent,
           displayContent: content,
           ...(skill ? { skill: skill.name } : {}),
+          ...(retryRunAttachments.length > 0
+            ? {
+                attachments: retryRunAttachments,
+                attachmentIds: retryRunAttachments.map((a) => a.id),
+              }
+            : {}),
         });
       } catch (enqueueError) {
         request.log.error({ err: enqueueError, runId: run.id }, "failed to enqueue retry");

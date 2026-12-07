@@ -1,7 +1,9 @@
 import { Type } from "typebox";
 import { findDatasource } from "../../db/repositories/datasources.js";
+import { findConversationAttachment } from "../../db/repositories/conversation-attachments.js";
 import { findRun, saveRunScopeSnapshot } from "../../db/repositories/runs.js";
 import type { ColumnInfo, ColumnType } from "../../services/artifacts.js";
+import { readParsedAttachment } from "../../services/attachment-store.js";
 import {
   datasourcePolicyHashFrom,
   parseScopeSnapshot,
@@ -35,15 +37,31 @@ export const sandboxInputItemSchema = Type.Object({
     maxLength: 32,
     description: "传给脚本的数据集别名（如 sales），脚本从 inputs/<alias>.jsonl 读取",
   }),
-  artifactId: Type.String({
-    minLength: 1,
-    description: "当前会话中 db_query 或前置分析产出的 result 类型 artifactId",
-  }),
+  artifactId: Type.Optional(
+    Type.String({
+      minLength: 1,
+      description: "当前会话中 db_query 或前置分析产出的 result 类型 artifactId（与 attachmentId 二选一）",
+    }),
+  ),
+  attachmentId: Type.Optional(
+    Type.String({
+      minLength: 1,
+      description: "当前会话附件 ID（用于将 Word/PDF 中提取的表格传入 Python 沙箱分析）",
+    }),
+  ),
+  tableId: Type.Optional(
+    Type.String({
+      minLength: 1,
+      description: "配合 attachmentId 使用：附件提取的表格 ID（如 table_1）",
+    }),
+  ),
 });
 
 export interface SandboxInputItem {
   alias: string;
-  artifactId: string;
+  artifactId?: string;
+  attachmentId?: string;
+  tableId?: string;
 }
 
 export interface PersistedSandboxImage {
@@ -190,6 +208,83 @@ export async function prepareSandboxInputs(input: {
       };
     }
     seenAliases.add(item.alias);
+
+    if (item.attachmentId) {
+      const tableId = item.tableId?.trim() || "table_1";
+      const attachment = findConversationAttachment(
+        ctx.db,
+        item.attachmentId,
+        ctx.conversationId,
+        ctx.userId,
+      );
+      if (!attachment || attachment.status !== "ready") {
+        return {
+          ok: false,
+          code: "ARTIFACT_NOT_FOUND",
+          message: `未找到附件 ${item.attachmentId} 或它不属于当前会话`,
+          auditStatus: "rejected",
+        };
+      }
+      const parsed = await readParsedAttachment(ctx.config.dataDir, attachment.id);
+      const table = parsed?.tables.find((t) => t.tableId === tableId);
+      if (!table) {
+        return {
+          ok: false,
+          code: "ARTIFACT_NOT_FOUND",
+          message: `附件「${attachment.fileName}」中未找到表格 ${tableId}`,
+          auditStatus: "rejected",
+        };
+      }
+      const columns: ColumnInfo[] = table.columns.map((col) => ({
+        name: col.name,
+        type: col.type === "number" ? "number" : "string",
+      }));
+      const lines: string[] = [];
+      let rowCount = 0;
+      for (const row of table.rows) {
+        rowCount += 1;
+        if (rowCount > maxInputRows) {
+          return {
+            ok: false,
+            code: "INPUT_TOO_LARGE",
+            message: `输入数据集「${item.alias}」超过 ${maxInputRows} 行上限`,
+            auditStatus: "rejected",
+          };
+        }
+        const record: Record<string, unknown> = {};
+        for (let i = 0; i < columns.length; i += 1) {
+          record[columns[i]!.name] = row[i] ?? null;
+        }
+        const line = JSON.stringify(record, jsonCellReplacer);
+        totalInputBytes += Buffer.byteLength(line, "utf8") + 1;
+        if (totalInputBytes > maxInputBytes) {
+          return {
+            ok: false,
+            code: "INPUT_TOO_LARGE",
+            message: `输入数据集总体积超过 ${Math.floor(maxInputBytes / (1024 * 1024))} MB 上限`,
+            auditStatus: "rejected",
+          };
+        }
+        lines.push(line);
+      }
+      datasets.push({
+        alias: item.alias,
+        columns,
+        rowCount,
+        truncated: false,
+        jsonl: lines.join("\n"),
+      });
+      continue;
+    }
+
+    if (!item.artifactId) {
+      return {
+        ok: false,
+        code: "VALIDATION",
+        message: `输入数据集「${item.alias}」必须提供 artifactId 或 attachmentId`,
+        auditStatus: "rejected",
+      };
+    }
 
     const artifact = ctx.artifacts.get(item.artifactId);
     if (

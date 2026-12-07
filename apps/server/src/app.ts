@@ -21,6 +21,7 @@ import { skillRoutes } from "./routes/skills.js";
 import { datasourceSchemaRoutes } from "./routes/datasource-schema.js";
 import { modelsRoutes } from "./routes/models.js";
 import { conversationRoutes } from "./routes/conversations.js";
+import { conversationAttachmentRoutes } from "./routes/conversation-attachments.js";
 import { conversationFileRoutes } from "./routes/conversation-files.js";
 import { fileDatasetRoutes } from "./routes/file-datasets.js";
 import { FILE_MAX_FILES_PER_UPLOAD, FILE_MAX_SIZE_BYTES } from "./services/file-import.js";
@@ -63,6 +64,8 @@ export interface BuildAppOptions {
   db: Db;
   /** Only skips registering the plugin for isolated unit tests; there is no global limit. */
   enableRateLimit?: boolean;
+  /** Reuse the shared model catalog manager so provider edits invalidate the runtime. */
+  modelRuntime?: ModelRuntimeManager;
   /** Test seam; production passes the manager created in index.ts. */
   agentRuntime?: RuntimeManager;
   /** Reuse stores created by the production entrypoint. */
@@ -118,6 +121,7 @@ export async function buildApp({
   config,
   db,
   enableRateLimit = true,
+  modelRuntime: injectedModelRuntime,
   agentRuntime: injectedAgentRuntime,
   artifacts: injectedArtifacts,
   pools: injectedPools,
@@ -178,7 +182,7 @@ export async function buildApp({
 
   // Import the legacy SiliconFlow config once so existing deployments keep working.
   seedLegacyLlmProvider(db, config);
-  const modelRuntime = new ModelRuntimeManager(config, db);
+  const modelRuntime = injectedModelRuntime ?? new ModelRuntimeManager(config, db);
 
   registerAuthGuards(app, { signer, db });
   await app.register(healthRoutes, { db });
@@ -259,6 +263,12 @@ export async function buildApp({
     getRuntime: () => modelRuntime.get(),
   });
   await app.register(conversationFileRoutes, {
+    config,
+    db,
+    runtime: agentRuntime,
+    getRuntime: () => modelRuntime.get(),
+  });
+  await app.register(conversationAttachmentRoutes, {
     config,
     db,
     runtime: agentRuntime,

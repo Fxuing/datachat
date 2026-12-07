@@ -1,5 +1,5 @@
 import path from "node:path";
-import type { RunSemanticContext } from "@datachat/shared";
+import { THINKING_LEVELS, type RunSemanticContext } from "@datachat/shared";
 import {
   SessionManager,
   createAgentSession,
@@ -10,6 +10,7 @@ import type { AppConfig } from "../config.js";
 import type { Db } from "../db/client.js";
 import type { ConversationRow } from "../db/repositories/conversations.js";
 import { listConversationFiles } from "../db/repositories/conversation-files.js";
+import { listConversationAttachments } from "../db/repositories/conversation-attachments.js";
 import { updateConversation } from "../db/repositories/conversations.js";
 import { findDatasource } from "../db/repositories/datasources.js";
 import type { MemoryUsageItem } from "../memory/recall.js";
@@ -25,7 +26,6 @@ import type { AgentToolContext } from "./tools/context.js";
 import { buildAgentTools } from "./tools/index.js";
 import { enabledProviderIds } from "../services/llm-catalog.js";
 
-const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 type ConversationThinkingLevel = (typeof THINKING_LEVELS)[number];
 
 export interface CreateConversationSessionInput {
@@ -90,14 +90,24 @@ export async function createConversationSession(
 
   if (isFileSession) {
     const files = listConversationFiles(input.db, conversation.id);
-    datasourceName =
-      files.length === 1
-        ? files[0]!.fileName
-        : files.length > 1
-          ? `上传文件（${files.length} 个）`
-          : "上传文件";
-    datasourceType = "sqlite";
-    database = "uploaded_files";
+    if (files.length > 0) {
+      datasourceName =
+        files.length === 1
+          ? files[0]!.fileName
+          : `上传文件（${files.length} 个）`;
+      datasourceType = "sqlite";
+      database = "uploaded_files";
+    } else {
+      const attachments = listConversationAttachments(input.db, conversation.id);
+      datasourceName =
+        attachments.length === 1
+          ? attachments[0]!.fileName
+          : attachments.length > 1
+            ? `上传附件（${attachments.length} 个）`
+            : "上传文件";
+      datasourceType = attachments.length > 0 ? "document" : "sqlite";
+      database = attachments.length > 0 ? "uploaded_attachments" : "uploaded_files";
+    }
   } else {
     const datasource = conversation.datasourceId
       ? findDatasource(input.db, conversation.datasourceId)
@@ -149,6 +159,7 @@ export async function createConversationSession(
     runId: "",
     // Without skills the read tool stays inside the empty conversation workspace.
     skillsDir: input.skillsDir ?? workspaceDir,
+    modelSupportsVision: Array.isArray(model.input) && model.input.includes("image"),
   };
 
   const sessionManager = conversation.piSessionFile

@@ -29,6 +29,7 @@ export const queryKeys = {
   shares: (params: Record<string, unknown>) => ["shares", params] as const,
   artifact: (id: string) => ["artifact", id] as const,
   artifactRows: (id: string) => ["artifactRows", id] as const,
+  attachmentDetail: (id: string) => ["attachment-detail", id] as const,
   datasources: ["datasources"] as const,
   datasourceDrivers: ["datasource-drivers"] as const,
   adminDatasourcePlugins: ["admin-datasource-plugins"] as const,

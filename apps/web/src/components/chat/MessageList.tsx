@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUpRight, Bot, Database, FileSpreadsheet, Loader2 } from "lucide-react";
+import { ArrowDown, ArrowUpRight, Bot, Database, FileSpreadsheet, FileText, Loader2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import {
   datasourceTypeLabel,
@@ -8,9 +8,11 @@ import {
   type ChatModelInfo,
   type ChatReport,
   type ChatResult,
+  type ConversationAttachmentSummary,
   type ConversationFileSummary,
   type ConversationFileTableSummary,
   type DatasourceSummary,
+  type RunAttachment,
 } from "../../lib/api";
 import type { RunStreamState } from "../../lib/run-events";
 import { PageSpinner } from "../ui/spinner";
@@ -50,6 +52,7 @@ export interface MessageListProps {
   showStream: boolean;
   optimisticText: string | null;
   optimisticSkill?: string | null;
+  optimisticAttachments?: RunAttachment[];
   loading?: boolean;
   /** Conversation artifacts, used to restore charts for persisted runs. */
   artifacts?: ChatArtifact[];
@@ -89,7 +92,10 @@ export interface MessageListProps {
   conversationSourceKind?: "datasource" | "file";
   conversationFiles?: ConversationFileSummary[];
   conversationTables?: ConversationFileTableSummary[];
+  conversationAttachments?: ConversationAttachmentSummary[];
   onOpenFileTables?: () => void;
+  onOpenAttachments?: () => void;
+  onPreviewAttachment?: (attachmentId: string) => void;
   /** Set for an existing conversation: its datasource cannot be changed. */
   datasourceLocked?: boolean;
   boundDatasource?: DatasourceSummary | null;
@@ -162,7 +168,9 @@ function EmptyChat({
   conversationSourceKind = "datasource",
   conversationFiles = [],
   conversationTables = [],
+  conversationAttachments = [],
   onOpenFileTables,
+  onOpenAttachments,
   datasourceLocked = false,
   boundDatasource = null,
   starterExamples,
@@ -188,7 +196,9 @@ function EmptyChat({
   conversationSourceKind?: "datasource" | "file";
   conversationFiles?: ConversationFileSummary[];
   conversationTables?: ConversationFileTableSummary[];
+  conversationAttachments?: ConversationAttachmentSummary[];
   onOpenFileTables?: () => void;
+  onOpenAttachments?: () => void;
   datasourceLocked?: boolean;
   boundDatasource?: DatasourceSummary | null;
   starterExamples?: Array<{ title: string; body: string; source?: "example" | "metric" }>;
@@ -354,7 +364,7 @@ function EmptyChat({
         </div>
       ) : null}
 
-      {datasourceLocked && isFileMode && onOpenFileTables ? (
+      {datasourceLocked && isFileMode && conversationFiles.length > 0 && onOpenFileTables ? (
         <button
           type="button"
           onClick={onOpenFileTables}
@@ -363,6 +373,17 @@ function EmptyChat({
           <FileSpreadsheet className="h-4 w-4 text-brand" />
           <span>
             已载入 {conversationFiles.length} 个文件 · {conversationTables.length} 张表（点击查看结构或追加文件）
+          </span>
+        </button>
+      ) : datasourceLocked && conversationAttachments.length > 0 && onOpenAttachments ? (
+        <button
+          type="button"
+          onClick={onOpenAttachments}
+          className="inline-flex items-center gap-2 rounded-lg border border-line bg-surface px-3.5 py-2 text-xs text-inksoft shadow-card transition-colors hover:border-brand/40 hover:text-ink"
+        >
+          <FileText className="h-4 w-4 text-brand" />
+          <span>
+            已载入 {conversationAttachments.length} 个附件（点击查看或继续添加）
           </span>
         </button>
       ) : null}
@@ -454,6 +475,7 @@ export function MessageList({
   showStream,
   optimisticText,
   optimisticSkill = null,
+  optimisticAttachments = [],
   loading = false,
   artifacts = [],
   onCreateReport,
@@ -482,7 +504,10 @@ export function MessageList({
   conversationSourceKind = "datasource",
   conversationFiles = [],
   conversationTables = [],
+  conversationAttachments = [],
   onOpenFileTables,
+  onOpenAttachments,
+  onPreviewAttachment,
   datasourceLocked = false,
   boundDatasource = null,
   starterExamples,
@@ -794,7 +819,9 @@ export function MessageList({
             conversationSourceKind={conversationSourceKind}
             conversationFiles={conversationFiles}
             conversationTables={conversationTables}
+            conversationAttachments={conversationAttachments}
             onOpenFileTables={onOpenFileTables}
+            onOpenAttachments={onOpenAttachments}
             datasourceLocked={datasourceLocked}
             boundDatasource={boundDatasource}
             starterExamples={starterExamples}
@@ -823,6 +850,7 @@ export function MessageList({
               editDisabled={editDisabled}
               onPinChart={onPinChart}
               onDrillDownChart={onDrillDownChart}
+              onPreviewAttachment={onPreviewAttachment}
             />
           </div>
         ))}
@@ -833,6 +861,12 @@ export function MessageList({
               <UserBubble
                 content={optimisticText}
                 skill={optimisticSkill}
+                attachments={
+                  stream.userAttachments.length > 0
+                    ? stream.userAttachments
+                    : optimisticAttachments
+                }
+                onPreviewAttachment={onPreviewAttachment}
                 pending={stream.status === "idle" || stream.status === "queued"}
               />
             ) : null}

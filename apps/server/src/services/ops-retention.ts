@@ -18,6 +18,7 @@ import {
 import { effectiveSettings } from "./app-settings.js";
 import type { ArtifactStore } from "./artifacts.js";
 import { deleteConversationFiles } from "./conversation-service.js";
+import { cleanupExpiredDraftAttachments } from "./attachment-store.js";
 import { conversationFileBytes } from "./file-store.js";
 import { recordAudit } from "./audit.js";
 
@@ -323,7 +324,7 @@ export function createRetentionService(options: RetentionServiceOptions): Retent
             .all().length;
 
           await runtime.remove(conversation.id);
-          await deleteConversationFiles(artifacts, conversation, config.dataDir);
+          await deleteConversationFiles(artifacts, conversation, config.dataDir, db);
           if (conversation.piSessionFile) {
             const dataRoot = path.resolve(config.dataDir);
             const sessionFile = path.resolve(conversation.piSessionFile);
@@ -368,6 +369,10 @@ export function createRetentionService(options: RetentionServiceOptions): Retent
         db.delete(queryAudit).where(lt(queryAudit.createdAt, plan.auditCutoff)).run();
         result.deletedAuditRows = auditRows;
       }
+
+      await cleanupExpiredDraftAttachments(db, config.dataDir, 24 * 60 * 60 * 1000, now()).catch(
+        () => undefined,
+      );
 
       result.durationMs = now() - startedAt;
       recordAudit(db, {

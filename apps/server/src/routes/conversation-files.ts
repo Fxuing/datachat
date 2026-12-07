@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { THINKING_LEVELS } from "@datachat/shared";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { z } from "zod";
@@ -51,7 +52,6 @@ export interface ConversationFileRouteOptions {
   getRuntime?: () => Promise<ModelRuntime>;
 }
 
-const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 const idParamsSchema = z.object({ id: z.string().uuid() });
 const createOptionsSchema = z.object({
   title: z.string().trim().min(1).max(100).optional(),

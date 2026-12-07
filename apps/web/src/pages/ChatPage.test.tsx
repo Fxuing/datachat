@@ -144,14 +144,15 @@ function stubFetch(permissions: Permission[]) {
   return fetchMock;
 }
 
-function renderChatPage() {
+function renderChatPage(initialPath = "/chat/c-1") {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={["/chat/c-1"]}>
+      <MemoryRouter initialEntries={[initialPath]}>
         <Routes>
+          <Route path="/chat" element={<ChatPage />} />
           <Route path="/chat/:conversationId" element={<ChatPage />} />
         </Routes>
       </MemoryRouter>
@@ -942,5 +943,232 @@ describe("ChatPage data catalog and dynamic starters", () => {
       URL.revokeObjectURL = originalRevokeObjectURL;
       clickSpy.mockRestore();
     }
+  });
+
+  it("clamps thinkingLevel when switching to a model that does not support the current level", async () => {
+    const patchBodies: Array<Record<string, unknown>> = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+      if (url === "/api/auth/me") {
+        return jsonResponse({ user, permissions: FUNCTIONAL_PERMISSIONS, roles: [] });
+      }
+      if (url === "/api/conversations") return jsonResponse({ items: [], nextCursor: null });
+      if (url === "/api/datasources") return jsonResponse({ datasources: [datasource] });
+      if (url === "/api/datasources/ds-1/catalog") {
+        return jsonResponse({
+          datasourceId: "ds-1",
+          refreshedAt: null,
+          stale: false,
+          tableCount: 0,
+          scopeNotice: null,
+          metrics: [],
+          relations: [],
+          starterQuestions: [],
+        });
+      }
+      if (url === "/api/models") {
+        return jsonResponse({
+          configured: true,
+          defaultId: "local::Qwen/Qwen4-35B-A3B-FP8",
+          models: [
+            {
+              id: "local::Qwen/Qwen4-35B-A3B-FP8",
+              modelId: "Qwen/Qwen4-35B-A3B-FP8",
+              providerId: "local",
+              providerName: "私有部署",
+              name: "Qwen4-35B-A3B-FP8",
+              contextWindow: 128000,
+              maxTokens: 8192,
+              reasoning: true,
+              thinkingLevels: ["off", "low", "medium", "high"],
+            },
+            {
+              id: "openai::gpt-4o",
+              modelId: "gpt-4o",
+              providerId: "openai",
+              providerName: "OpenAI",
+              name: "GPT-4o",
+              contextWindow: 128000,
+              maxTokens: 8192,
+              reasoning: false,
+              thinkingLevels: ["off"],
+            },
+          ],
+        });
+      }
+      if (url === "/api/conversations/c-1" && method === "GET") {
+        return jsonResponse({
+          ...detail,
+          conversation: {
+            ...conversation,
+            modelId: "local::Qwen/Qwen4-35B-A3B-FP8",
+            thinkingLevel: "high",
+          },
+        });
+      }
+      if (url === "/api/conversations/c-1" && method === "PATCH") {
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        patchBodies.push(body);
+        return jsonResponse({
+          conversation: {
+            ...conversation,
+            ...body,
+          },
+        });
+      }
+      if (url === "/api/conversations/c-1/skills") return jsonResponse({ skills: [] });
+      throw new Error(`unexpected request: ${method} ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const browser = userEvent.setup();
+    renderChatPage();
+
+    const trigger = await screen.findByRole("button", { name: "选择模型与思考等级" });
+    await waitFor(() => expect(trigger).toHaveTextContent("Qwen4-35B-A3B-FP8 · 高"));
+
+    await browser.click(trigger);
+    await browser.click(screen.getByRole("button", { name: "GPT-4o" }));
+
+    await waitFor(() => {
+      expect(patchBodies).toEqual([
+        { modelId: "openai::gpt-4o", thinkingLevel: "off" },
+      ]);
+    });
+  });
+
+  it("uploads a PDF attachment via the + button without datasources and creates an attachment conversation", async () => {
+    const uploadedAttachment = {
+      id: "att-1",
+      conversationId: null,
+      fileName: "财报.pdf",
+      fileType: "pdf",
+      mimeType: "application/pdf",
+      sizeBytes: 4096,
+      status: "ready",
+      pageCount: 2,
+      charCount: 300,
+      tableCount: 0,
+      imageCount: 1,
+      scannedPages: [2],
+      hasVisualContent: true,
+      outline: [],
+      tables: [],
+      images: [],
+      warnings: [],
+      summary: "财报",
+      error: null,
+      createdAt: 1,
+    };
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+      if (url === "/api/auth/me") {
+        return jsonResponse({ user, permissions: FUNCTIONAL_PERMISSIONS, roles: [] });
+      }
+      if (url === "/api/conversations") return jsonResponse({ items: [], nextCursor: null });
+      if (url === "/api/datasources") return jsonResponse({ datasources: [] });
+      if (url === "/api/models") {
+        return jsonResponse({
+          configured: true,
+          defaultId: "siliconflow::deepseek",
+          models: [
+            {
+              id: "siliconflow::deepseek",
+              modelId: "deepseek",
+              providerId: "siliconflow",
+              providerName: "SiliconFlow",
+              name: "DeepSeek",
+              contextWindow: 128000,
+              maxTokens: 8192,
+              vision: false,
+            },
+            {
+              id: "openai::gpt-4o",
+              modelId: "gpt-4o",
+              providerId: "openai",
+              providerName: "OpenAI",
+              name: "GPT-4o",
+              contextWindow: 128000,
+              maxTokens: 8192,
+              vision: true,
+            },
+          ],
+        });
+      }
+      if (url === "/api/attachments" && method === "POST") {
+        return jsonResponse({ attachments: [uploadedAttachment] }, 201);
+      }
+      if (url === "/api/conversations/attachments" && method === "POST") {
+        return jsonResponse(
+          {
+            conversation: {
+              ...conversation,
+              id: "conv-att-1",
+              sourceKind: "file",
+              datasourceId: null,
+              modelId: "openai::gpt-4o",
+            },
+            attachments: [{ ...uploadedAttachment, conversationId: "conv-att-1" }],
+          },
+          201,
+        );
+      }
+      if (url === "/api/conversations/conv-att-1/messages" && method === "POST") {
+        return jsonResponse({ runId: "run-att-1", position: 1 }, 202);
+      }
+      if (url === "/api/conversations/conv-att-1" && method === "GET") {
+        return jsonResponse({
+          conversation: {
+            ...conversation,
+            id: "conv-att-1",
+            sourceKind: "file",
+            datasourceId: null,
+            modelId: "openai::gpt-4o",
+          },
+          messages: [],
+          artifacts: [],
+          attachments: [{ ...uploadedAttachment, conversationId: "conv-att-1" }],
+          activeRun: null,
+        });
+      }
+      if (url === "/api/conversations/conv-att-1/skills") return jsonResponse({ skills: [] });
+      throw new Error(`unexpected request: ${method} ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const browser = userEvent.setup();
+    renderChatPage("/chat");
+
+    const uploadBtn = await screen.findByRole("button", { name: "上传附件" });
+    await waitFor(() => expect(uploadBtn).toBeEnabled());
+
+    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+    expect(fileInput).not.toBeNull();
+    const pdfFile = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])], "财报.pdf", {
+      type: "application/pdf",
+    });
+    await browser.upload(fileInput, pdfFile);
+
+    await waitFor(() => expect(screen.getByText("财报.pdf")).toBeInTheDocument());
+    expect(screen.getByText(/当前模型.*不支持视觉/)).toBeInTheDocument();
+
+    // Switch to vision model with one click
+    await browser.click(screen.getByRole("button", { name: "切换视觉模型" }));
+    await waitFor(() => expect(screen.queryByText(/当前模型.*不支持视觉/)).not.toBeInTheDocument());
+
+    await browser.click(screen.getByRole("button", { name: "发送" }));
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/conversations/attachments",
+        expect.objectContaining({ method: "POST" }),
+      );
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/conversations/conv-att-1/messages",
+        expect.objectContaining({ method: "POST" }),
+      );
+    });
   });
 });

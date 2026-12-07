@@ -4,6 +4,11 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
+import { ModelRuntimeManager, resolveConversationModel } from "../src/agent/model-runtime.js";
+import { RuntimeManager } from "../src/agent/runtime.js";
+import { PoolRegistry } from "../src/agent/datasource/pool.js";
+import { ArtifactStore } from "../src/services/artifacts.js";
+import { enabledProviderIds } from "../src/services/llm-catalog.js";
 import { createSessionSigner } from "../src/auth/jwt.js";
 import { hashPassword } from "../src/auth/password.js";
 import { createDb, type Db } from "../src/db/client.js";
@@ -210,6 +215,154 @@ describe("LLM provider management", () => {
       expect(duplicate.statusCode).toBe(409);
     });
   });
+
+  it("propagates newly added private providers to an already-primed RuntimeManager when sharing ModelRuntimeManager", async () => {
+    const appConfig = config();
+    const modelRuntime = new ModelRuntimeManager(appConfig, db);
+    const artifacts = new ArtifactStore(db, path.join(root, "artifacts"));
+    await artifacts.init();
+    const pools = new PoolRegistry();
+    const agentRuntime = new RuntimeManager({
+      config: appConfig,
+      db,
+      pools,
+      artifacts,
+      getModelRuntime: () => modelRuntime.get(),
+      sweepIntervalMs: 0,
+    });
+    const app = await buildApp({
+      config: appConfig,
+      db,
+      enableRateLimit: false,
+      artifacts,
+      pools,
+      modelRuntime,
+      agentRuntime,
+    });
+    try {
+      // Prime the agent runtime before the private provider exists (simulating prior chats).
+      const beforeRuntime = await agentRuntime.getModelRuntime();
+      expect(beforeRuntime.getModels()).not.toHaveLength(0);
+
+      const created = await app.inject({
+        method: "POST",
+        url: "/api/admin/llm-providers",
+        cookies: { dc_session: adminCookie },
+        payload: {
+          name: "私有部署",
+          protocol: "openai-completions",
+          baseUrl: "http://10.0.0.10:8000/v1",
+          apiKey: "sk-local",
+          models: [{ id: "Qwen/Qwen4-35B-A3B-FP8", name: "Qwen4-35B-A3B-FP8" }],
+        },
+      });
+      expect(created.statusCode).toBe(201);
+      const providerId = created.json().provider.id as string;
+      const canonicalId = `${providerId}::Qwen/Qwen4-35B-A3B-FP8`;
+
+      // Subsequent sessions via RuntimeManager must see the newly added model immediately.
+      const resolved = resolveConversationModel(
+        await agentRuntime.getModelRuntime(),
+        canonicalId,
+        enabledProviderIds(db),
+      );
+      expect(resolved.provider).toBe(providerId);
+      expect(resolved.id).toBe("Qwen/Qwen4-35B-A3B-FP8");
+      expect(resolved.reasoning).toBe(true);
+
+      const models = await app.inject({
+        method: "GET",
+        url: "/api/models",
+        cookies: { dc_session: adminCookie },
+      });
+      expect(models.statusCode).toBe(200);
+      expect(models.json().models[0]).toMatchObject({
+        id: canonicalId,
+        reasoning: true,
+        thinkingLevels: ["off", "low", "medium", "high"],
+      });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("allows admins to override thinking support per model", async () => {
+    await withApp(async (app) => {
+      const created = await app.inject({
+        method: "POST",
+        url: "/api/admin/llm-providers",
+        cookies: { dc_session: adminCookie },
+        payload: {
+          name: "可控推理网关",
+          protocol: "openai-completions",
+          baseUrl: "https://llm.example.com/v1",
+          apiKey: "sk-secret",
+          models: [
+            {
+              id: "Qwen/Qwen4-35B-A3B-FP8",
+              name: "Qwen4-35B-A3B-FP8",
+              reasoning: false,
+              thinkingLevels: ["off"],
+            },
+          ],
+        },
+      });
+      expect(created.statusCode).toBe(201);
+      expect(created.json().provider.models[0]).toMatchObject({
+        id: "Qwen/Qwen4-35B-A3B-FP8",
+        reasoning: false,
+        thinkingLevels: ["off"],
+      });
+
+      const models = await app.inject({
+        method: "GET",
+        url: "/api/models",
+        cookies: { dc_session: adminCookie },
+      });
+      expect(models.statusCode).toBe(200);
+      expect(models.json().models[0]).toMatchObject({
+        reasoning: false,
+        thinkingLevels: ["off"],
+      });
+    });
+  });
+
+  it("detects and allows overriding vision capability per model", async () => {
+    await withApp(async (app) => {
+      const created = await app.inject({
+        method: "POST",
+        url: "/api/admin/llm-providers",
+        cookies: { dc_session: adminCookie },
+        payload: {
+          name: "视觉网关",
+          protocol: "openai-completions",
+          baseUrl: "https://llm.example.com/v1",
+          apiKey: "sk-secret",
+          models: [
+            { id: "gpt-4o", name: "GPT-4o" },
+            { id: "custom-vl", name: "Custom VL", vision: true },
+            { id: "deepseek-ai/DeepSeek-V3.2", name: "DeepSeek V3.2" },
+          ],
+        },
+      });
+      expect(created.statusCode).toBe(201);
+      const provModels = created.json().provider.models as Array<{ id: string; vision?: boolean }>;
+      expect(provModels.find((m) => m.id === "gpt-4o")?.vision).toBe(true);
+      expect(provModels.find((m) => m.id === "custom-vl")?.vision).toBe(true);
+      expect(provModels.find((m) => m.id === "deepseek-ai/DeepSeek-V3.2")?.vision).toBe(false);
+
+      const models = await app.inject({
+        method: "GET",
+        url: "/api/models",
+        cookies: { dc_session: adminCookie },
+      });
+      expect(models.statusCode).toBe(200);
+      const chatModels = models.json().models as Array<{ modelId: string; vision: boolean }>;
+      expect(chatModels.find((m) => m.modelId === "gpt-4o")?.vision).toBe(true);
+      expect(chatModels.find((m) => m.modelId === "custom-vl")?.vision).toBe(true);
+      expect(chatModels.find((m) => m.modelId === "deepseek-ai/DeepSeek-V3.2")?.vision).toBe(false);
+    });
+  });
 });
 
 describe("fetchRemoteModels", () => {
@@ -286,5 +439,53 @@ describe("fetchRemoteModels", () => {
     ).rejects.toThrow("上游返回 401");
     expect(seenKey).toBe("sk-ant");
     expect(seenVersion).toBe("2023-06-01");
+  });
+
+  it("auto-detects thinking levels from upstream metadata, Pi builtin catalog, and model ID heuristics", async () => {
+    const models = await fetchRemoteModels({
+      protocol: "openai-completions",
+      baseUrl: "https://llm.example.com/v1",
+      apiKey: "sk-test",
+      fetchImpl: (async () =>
+        new Response(
+          JSON.stringify({
+            data: [
+              { id: "Qwen/Qwen4-35B-A3B-FP8" },
+              { id: "gpt-4o" },
+              { id: "claude-opus-4-7" },
+              { id: "custom-model-a", supported_parameters: ["tools", "reasoning"] },
+              { id: "custom-model-b", supported_reasoning_efforts: ["low", "high"] },
+              { id: "custom-model-c", reasoning: false },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        )) as typeof fetch,
+    });
+
+    const byId = new Map(models.map((m) => [m.id, m]));
+    expect(byId.get("Qwen/Qwen4-35B-A3B-FP8")).toMatchObject({
+      reasoning: true,
+      thinkingLevels: ["off", "low", "medium", "high"],
+    });
+    expect(byId.get("gpt-4o")).toMatchObject({
+      reasoning: false,
+      thinkingLevels: ["off"],
+    });
+    expect(byId.get("claude-opus-4-7")).toMatchObject({
+      reasoning: true,
+      thinkingLevels: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
+    });
+    expect(byId.get("custom-model-a")).toMatchObject({
+      reasoning: true,
+      thinkingLevels: ["off", "low", "medium", "high"],
+    });
+    expect(byId.get("custom-model-b")).toMatchObject({
+      reasoning: true,
+      thinkingLevels: ["low", "high"],
+    });
+    expect(byId.get("custom-model-c")).toMatchObject({
+      reasoning: false,
+      thinkingLevels: ["off"],
+    });
   });
 });

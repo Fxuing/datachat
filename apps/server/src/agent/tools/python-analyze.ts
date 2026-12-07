@@ -80,13 +80,15 @@ export function createPythonAnalyzeTool(
     name: "python_analyze",
     label: "执行代码分析",
     description:
-      "在无网络、无数据库直连的隔离 Python 沙箱中执行一次性统计与算法分析代码（可用 numpy、pandas、scipy、statsmodels、scikit-learn、matplotlib）。仅可读取当前会话的 result artifact（不可直接访问数据库）。严格遵循分工边界：禁止用于常规筛选、排序、Top-N、COUNT/SUM/AVG/MIN/MAX、简单 GROUP BY（由 db_query 在数据库内完成）或普通柱/折/饼图（由 make_chart 生成），也禁止直接基于 truncated: true 的截断样本计算全量总计（应先回 SQL 预聚合）；优先用于不要在 SQL 中硬凑的假设检验/p 值、精确分位数、相关性矩阵与回归拟合、分布检验、同期群矩阵、异常检测、趋势预测、多查询结果集联算，以及箱线图/回归散点图/热力图等统计静图（[[image:<id>]]）。",
+      "在无网络、无数据库直连的隔离 Python 沙箱中执行一次性统计与算法分析代码（可用 numpy、pandas、scipy、statsmodels、scikit-learn、matplotlib）。可读取当前会话的 result artifact 或附件提取表格（不可直接访问数据库）。严格遵循分工边界：禁止用于常规筛选、排序、Top-N、COUNT/SUM/AVG/MIN/MAX、简单 GROUP BY（由 db_query 在数据库内完成）或普通柱/折/饼图（由 make_chart 生成），也禁止直接基于 truncated: true 的截断样本计算全量总计（应先回 SQL 预聚合）；优先用于不要在 SQL 中硬凑的假设检验/p 值、精确分位数、相关性矩阵与回归拟合、分布检验、同期群矩阵、异常检测、趋势预测、多查询结果集联算，以及箱线图/回归散点图/热力图等统计静图（[[image:<id>]]）。",
     parameters: pythonAnalyzeParameters,
     async execute(_toolCallId, params, signal) {
       const title = params.title?.trim() || undefined;
       const codeText = (params.code ?? "").trim();
       const inputItems = params.inputs ?? [];
-      const inputArtifactIds = inputItems.map((item) => item.artifactId);
+      const inputArtifactIds = inputItems
+        .map((item) => item.artifactId ?? (item.attachmentId ? `${item.attachmentId}:${item.tableId ?? "table_1"}` : ""))
+        .filter(Boolean);
 
       const writeAudit = (
         status: AuditStatus,

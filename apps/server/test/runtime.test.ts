@@ -194,6 +194,50 @@ describe("ConversationRuntime", () => {
     expect(secondSession.prompt).toHaveBeenCalledWith("second");
   });
 
+  it("reuses the live session across turns when canonical provider::model matches and rebuilds when provider changes", async () => {
+    const firstKey = "provider-a::Qwen/Qwen4-35B-A3B-FP8";
+    const secondKey = "provider-b::Qwen/Qwen4-35B-A3B-FP8";
+    updateConversation(db, conversation.id, { modelId: firstKey });
+    conversation = { ...conversation, modelId: firstKey };
+
+    const firstSession = new FakeAgentSession();
+    Object.assign(firstSession, {
+      model: { provider: "provider-a", id: "Qwen/Qwen4-35B-A3B-FP8" },
+    });
+    const secondSession = new FakeAgentSession();
+    Object.assign(secondSession, {
+      model: { provider: "provider-b", id: "Qwen/Qwen4-35B-A3B-FP8" },
+    });
+    const sessions = [firstSession, secondSession];
+    const createSession = vi.fn<ConversationSessionFactory>(async () => ({
+      session: asAgentSession(sessions.shift()!),
+      piSessionFile: "/tmp/session.jsonl",
+    }));
+
+    const { runtime } = makeRuntime(createSession);
+    const run1 = newRun();
+    runtime.enqueue({ runId: run1, content: "turn 1" });
+    await vi.waitFor(() => expect(findRun(db, run1)?.status).toBe("ok"));
+
+    const run2 = newRun();
+    runtime.enqueue({ runId: run2, content: "turn 2" });
+    await vi.waitFor(() => expect(findRun(db, run2)?.status).toBe("ok"));
+
+    // Same canonical provider::model must NOT dispose and recreate the session.
+    expect(createSession).toHaveBeenCalledTimes(1);
+    expect(firstSession.dispose).not.toHaveBeenCalled();
+
+    // Switching providers with the same model id MUST rebuild the session.
+    updateConversation(db, conversation.id, { modelId: secondKey });
+    const run3 = newRun();
+    runtime.enqueue({ runId: run3, content: "turn 3" });
+    await vi.waitFor(() => expect(findRun(db, run3)?.status).toBe("ok"));
+
+    expect(createSession).toHaveBeenCalledTimes(2);
+    expect(firstSession.dispose).toHaveBeenCalledTimes(1);
+    expect(secondSession.prompt).toHaveBeenCalledWith("turn 3");
+  });
+
   it("keeps draining when touchConversation throws", async () => {
     const firstSession = new FakeAgentSession();
     const secondSession = new FakeAgentSession();

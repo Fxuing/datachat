@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { openEndUserSchema, type OpenAppScope, type RunEvent } from "@datachat/shared";
+import { openEndUserSchema, THINKING_LEVELS, type OpenAppScope, type RunEvent } from "@datachat/shared";
 import type { Db } from "../db/client.js";
 import { listDatasourcesForAccess } from "../db/repositories/datasources.js";
 import {
@@ -38,8 +38,6 @@ export interface OpenV1RouteOptions {
   execution: OpenExecutionService;
   rateLimiter: OpenRateLimiter;
 }
-
-const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 
 const askBodySchema = z.object({
   datasourceId: z.string().uuid(),

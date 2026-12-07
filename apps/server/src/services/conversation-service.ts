@@ -17,6 +17,11 @@ import {
   type ConversationFileTableSummary,
 } from "../db/repositories/conversation-files.js";
 import {
+  listConversationAttachmentIds,
+  listConversationAttachments,
+  type ConversationAttachmentSummary,
+} from "../db/repositories/conversation-attachments.js";
+import {
   encodeConversationCursor,
   listConversations,
   type ConversationRow,
@@ -32,6 +37,7 @@ import {
 } from "../db/repositories/runs.js";
 import { listFeedbackForRuns } from "../db/repositories/run-feedback.js";
 import type { ArtifactStore } from "./artifacts.js";
+import { removeAttachmentDirs } from "./attachment-store.js";
 import { parseScopeSnapshot } from "./data-scope.js";
 import { removeConversationFileDir } from "./file-store.js";
 import { artifactRunVisible, runScopeVisible } from "./scope-access.js";
@@ -120,7 +126,20 @@ export interface ConversationFeedback {
 export interface ConversationMessage {
   runId: string;
   status: RunStatus;
-  user: { content: string; skill?: string | null };
+  user: {
+    content: string;
+    skill?: string | null;
+    attachments?: Array<{
+      id: string;
+      fileName: string;
+      fileType: "docx" | "pdf" | "txt" | "md" | "image";
+      sizeBytes: number;
+      pageCount?: number;
+      imageCount?: number;
+      scannedPagesCount?: number;
+      hasVisualContent?: boolean;
+    }>;
+  };
   assistant: { content: string } | null;
   /** Full thinking transcript, when the model produced one. */
   thinking: string | null;
@@ -166,6 +185,7 @@ export interface ConversationDetail {
   artifacts: ConversationArtifact[];
   files?: ConversationFileSummary[];
   tables?: ConversationFileTableSummary[];
+  attachments?: ConversationAttachmentSummary[];
   /** Set while a run is queued/running, so a reloaded page can resume streaming. */
   activeRun: { id: string; status: "queued" | "running" } | null;
   /** Latest context usage reported by the agent session, if any. */
@@ -179,7 +199,7 @@ export interface ConversationDetail {
 interface MessageGroup {
   runId: string;
   createdAt: number;
-  user: { content: string; skill?: string } | null;
+  user: ConversationMessage["user"] | null;
   assistant: string | null;
   thinking: string | null;
   thinkingSegments: string[] | null;
@@ -274,6 +294,7 @@ function applyEvent(group: MessageGroup, event: RunEvent): void {
       group.user = {
         content: event.payload.content,
         ...(event.payload.skill ? { skill: event.payload.skill } : {}),
+        ...(event.payload.attachments?.length ? { attachments: event.payload.attachments } : {}),
       };
       break;
     case "assistant_message":
@@ -472,6 +493,7 @@ export function getConversationDetail(
           tables: listConversationFileTables(db, conversation.id),
         }
       : {};
+  const attachments = listConversationAttachments(db, conversation.id);
 
   return {
     conversation: toConversationResponse(conversation),
@@ -482,6 +504,7 @@ export function getConversationDetail(
       return parsed ? [parsed] : [];
     }),
     ...fileDetails,
+    ...(attachments.length > 0 ? { attachments } : {}),
     contextUsage,
   };
 }
@@ -555,6 +578,7 @@ export async function deleteConversationFiles(
   artifactsStore: ArtifactStore,
   conversation: ConversationRow,
   dataDir?: string,
+  db?: Db,
 ): Promise<void> {
   // The store lists at most 100 rows per call; keep draining so a conversation
   // with many results does not leave files/rows behind.
@@ -566,6 +590,10 @@ export async function deleteConversationFiles(
     }
   }
   if (dataDir) {
+    if (db) {
+      const attachmentIds = listConversationAttachmentIds(db, conversation.id);
+      await removeAttachmentDirs(dataDir, attachmentIds);
+    }
     await removeConversationFileDir(dataDir, conversation.id).catch(() => undefined);
     await rm(path.join(dataDir, "workspaces", conversation.id), {
       recursive: true,

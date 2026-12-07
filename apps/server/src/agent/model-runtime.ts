@@ -1,9 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import {
+  supportedThinkingLevelsFromModel,
+  type ThinkingLevel,
+} from "@datachat/shared";
 import type { AppConfig } from "../config.js";
 import type { Db } from "../db/client.js";
 import { seedLegacyLlmProvider, syncModelCatalog } from "../services/llm-catalog.js";
+import { getBuiltinThinkingCatalog } from "../services/model-capabilities.js";
 
 /** Suggested default when it is present in the catalog. */
 export const DEFAULT_MODEL_CANDIDATE = "deepseek-ai/DeepSeek-V3.2";
@@ -20,6 +25,9 @@ export interface ChatModelInfo {
   name: string;
   contextWindow: number;
   maxTokens: number;
+  reasoning: boolean;
+  thinkingLevels: ThinkingLevel[];
+  vision: boolean;
 }
 
 /**
@@ -55,7 +63,8 @@ export async function createAgentModelRuntime(
   let keys: Map<string, string> | undefined;
   if (db) {
     seedLegacyLlmProvider(db, config);
-    const catalog = syncModelCatalog(db, config);
+    const builtinCatalog = await getBuiltinThinkingCatalog();
+    const catalog = syncModelCatalog(db, config, builtinCatalog);
     modelsPath = catalog.path;
     keys = catalog.keys;
   }
@@ -116,6 +125,7 @@ export function listChatModels(
     : runtime.getModels();
   return models.map((model) => {
     const providerId = String(model.provider);
+    const thinkingLevels = supportedThinkingLevelsFromModel(model);
     return {
       id: `${providerId}${MODEL_KEY_SEPARATOR}${model.id}`,
       modelId: model.id,
@@ -124,6 +134,9 @@ export function listChatModels(
       name: model.name,
       contextWindow: model.contextWindow,
       maxTokens: model.maxTokens,
+      reasoning: thinkingLevels.some((level) => level !== "off"),
+      thinkingLevels,
+      vision: Array.isArray(model.input) && model.input.includes("image"),
     };
   });
 }

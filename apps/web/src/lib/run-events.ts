@@ -1,6 +1,7 @@
 import type {
   Column,
   ExcelSheetSpec,
+  RunAttachment,
   RunEvent,
   RunMemory,
   RunSemanticContext,
@@ -130,6 +131,7 @@ export interface RunStreamState {
   memories: RunMemory[];
   /** Semantic context (metrics, relations, examples) injected into this turn. */
   semantic: RunSemanticContext | null;
+  userAttachments: RunAttachment[];
   tools: RunToolState[];
   sqls: RunSqlState[];
   results: RunResultState[];
@@ -157,6 +159,7 @@ export const initialRunStreamState: RunStreamState = {
   thinkingSegments: [""],
   memories: [],
   semantic: null,
+  userAttachments: [],
   tools: [],
   sqls: [],
   results: [],
@@ -275,7 +278,10 @@ export function runStreamReducer(
             startedAt: event.payload.startedAt,
           };
         case "user_message":
-          return base;
+          return {
+            ...base,
+            userAttachments: event.payload.attachments ?? [],
+          };
         case "assistant_message":
           return {
             ...base,

@@ -14,7 +14,10 @@ import {
   type ChatModelInfo,
   type ChatReport,
   type ChatResult,
+  type RunAttachment,
 } from "../../lib/api";
+import { formatAttachmentStats } from "../../lib/attachment-format";
+import { AttachmentTypeIcon } from "./attachment-ui";
 import {
   groupChatSegments,
   parseChatMarkdown,
@@ -97,12 +100,16 @@ export function MarkdownText({ content }: { content: string }) {
 export function UserBubble({
   content,
   skill,
+  attachments,
+  onPreviewAttachment,
   pending = false,
   onEditResend,
   editDisabled = false,
 }: {
   content: string;
   skill?: string | null;
+  attachments?: RunAttachment[];
+  onPreviewAttachment?: (attachmentId: string) => void;
   pending?: boolean;
   onEditResend?: (nextContent: string, skill?: string | null) => void;
   editDisabled?: boolean;
@@ -209,6 +216,25 @@ export function UserBubble({
             <Sparkles className="h-2.5 w-2.5" />
             技能 · {skill}
           </span>
+        ) : null}
+        {attachments && attachments.length > 0 ? (
+          <div className="mb-1.5 flex flex-wrap gap-1.5">
+            {attachments.map((att) => (
+              <button
+                key={att.id}
+                type="button"
+                onClick={() => onPreviewAttachment?.(att.id)}
+                disabled={!onPreviewAttachment}
+                className="inline-flex max-w-full items-center gap-1.5 rounded-lg bg-white/10 px-2 py-1 text-left text-[11px] text-white/90 transition-colors hover:bg-white/20 disabled:cursor-default disabled:hover:bg-white/10"
+              >
+                <AttachmentTypeIcon fileType={att.fileType} className="h-3.5 w-3.5 shrink-0" />
+                <span className="max-w-[12rem] truncate font-medium">{att.fileName}</span>
+                <span className="shrink-0 text-[10px] text-white/70">
+                  {formatAttachmentStats(att)}
+                </span>
+              </button>
+            ))}
+          </div>
         ) : null}
         <div className="whitespace-pre-wrap">{content}</div>
         {pending ? <span className="ml-2 text-[10px] text-muted">发送中…</span> : null}
@@ -363,6 +389,7 @@ export function MessageItem({
   editDisabled = false,
   onPinChart,
   onDrillDownChart,
+  onPreviewAttachment,
 }: {
   message: ChatMessage;
   artifacts?: ChatArtifact[];
@@ -380,6 +407,7 @@ export function MessageItem({
   editDisabled?: boolean;
   onPinChart?: (artifact: ChatArtifact, title: string) => void;
   onDrillDownChart?: (point: ChartDrillDownPoint) => void;
+  onPreviewAttachment?: (attachmentId: string) => void;
 }) {
   const branding = useBranding();
   const assistantText = message.assistant?.content ?? "";
@@ -490,6 +518,8 @@ export function MessageItem({
       <UserBubble
         content={message.user.content}
         skill={message.user.skill}
+        attachments={message.user.attachments}
+        onPreviewAttachment={onPreviewAttachment}
         onEditResend={onEditResend}
         editDisabled={editDisabled}
       />
