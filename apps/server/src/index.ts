@@ -1,5 +1,6 @@
 import path from "node:path";
 import fs from "node:fs";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import type { FastifyInstance } from "fastify";
 import { loadConfig } from "./config.js";
 import { buildApp } from "./app.js";
@@ -144,6 +145,10 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   });
 }
 
+const isVercel = Boolean(
+  process.env.VERCEL && process.env.VERCEL !== "0" && process.env.VERCEL !== "false",
+);
+
 try {
   app.log.info({ applied: appliedMigrations }, "drizzle migrations applied");
   seedSkills(handle.db, config.agentDir);
@@ -153,7 +158,11 @@ try {
   }
   await bootstrapAdmin(handle.db, config, app.log);
   app.log.info({ dataDir: config.dataDir, dbPath: config.dbPath }, "resolved storage paths");
-  await app.listen({ port: config.port, host: "0.0.0.0" });
+  if (isVercel) {
+    await app.ready();
+  } else {
+    await app.listen({ port: config.port, host: "0.0.0.0" });
+  }
 } catch (error) {
   await app.close().catch((closeError: unknown) => {
     app.log.error({ err: closeError }, "failed to close app after startup error");
@@ -161,4 +170,6 @@ try {
   throw error;
 }
 
-export default app;
+export default function handler(req: IncomingMessage, res: ServerResponse): void {
+  app.server.emit("request", req, res);
+}
