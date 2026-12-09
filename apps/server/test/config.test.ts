@@ -198,7 +198,14 @@ describe("loadConfig", () => {
       DATA_DIR: "./custom-data",
     });
     expect(overridden.trustProxy).toBe(false);
-    expect(overridden.dataDir).toBe(path.resolve(import.meta.dirname, "../../../custom-data"));
+    expect(overridden.dataDir).toBe(path.resolve(os.tmpdir(), "./custom-data"));
+
+    const absoluteOverride = loadConfig({
+      APP_SECRET: validSecret,
+      VERCEL: "1",
+      DATA_DIR: path.join(os.tmpdir(), "explicit-data"),
+    });
+    expect(absoluteOverride.dataDir).toBe(path.join(os.tmpdir(), "explicit-data"));
   });
 
   it("keeps Vercel server buildCommand focused on workspace deps and includes runtime assets", () => {

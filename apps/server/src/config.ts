@@ -306,11 +306,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const rawDataDir = parsed.DATA_DIR ?? (isVercel ? path.join(os.tmpdir(), "datachat-data") : "./data");
   const trustProxy = parsed.TRUST_PROXY ?? isVercel;
 
-  // Resolve relative data dirs against the repo root so the DB location does not
-  // depend on the directory the process happened to be started from.
+  // Resolve relative data dirs against the repo root locally, or os.tmpdir() on
+  // Vercel where the deployment bundle directory (/var/task) is read-only.
   const dataDir = path.isAbsolute(rawDataDir)
     ? rawDataDir
-    : path.resolve(REPO_ROOT, rawDataDir);
+    : path.resolve(isVercel ? os.tmpdir() : REPO_ROOT, rawDataDir);
 
   return {
     port: parsed.PORT,
