@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -198,5 +199,30 @@ describe("loadConfig", () => {
     });
     expect(overridden.trustProxy).toBe(false);
     expect(overridden.dataDir).toBe(path.resolve(import.meta.dirname, "../../../custom-data"));
+  });
+
+  it("keeps Vercel server buildCommand focused on workspace deps and includes runtime assets", () => {
+    const vercelConfigPath = path.resolve(import.meta.dirname, "../../../vercel.json");
+    const vercelConfig = JSON.parse(fs.readFileSync(vercelConfigPath, "utf8")) as {
+      services: {
+        server: {
+          entrypoint: string;
+          buildCommand: string;
+          functions?: Record<string, { includeFiles?: string }>;
+        };
+      };
+    };
+
+    const server = vercelConfig.services.server;
+    expect(server.entrypoint).toBe("src/index.ts");
+    expect(server.buildCommand).toContain("@datachat/datasource-sdk build");
+    expect(server.buildCommand).toContain("@datachat/shared build");
+    expect(server.buildCommand).not.toContain("@datachat/server build");
+
+    const includeFiles = server.functions?.["src/index.ts"]?.includeFiles ?? "";
+    expect(includeFiles).toContain("apps/server/drizzle/**");
+    expect(includeFiles).toContain("agent/models.json");
+    expect(includeFiles).toContain("agent/prompts/**");
+    expect(includeFiles).toContain("agent/skills/**");
   });
 });

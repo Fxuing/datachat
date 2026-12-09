@@ -10,7 +10,12 @@
       "root": "apps/server",
       "framework": "fastify",
       "entrypoint": "src/index.ts",
-      "buildCommand": "pnpm --filter @datachat/datasource-sdk build && pnpm --filter @datachat/shared build && pnpm --filter @datachat/server build",
+      "buildCommand": "pnpm --filter @datachat/datasource-sdk build && pnpm --filter @datachat/shared build",
+      "functions": {
+        "src/index.ts": {
+          "includeFiles": "{agent/models.json,agent/prompts/**,agent/skills/**,apps/server/drizzle/**}"
+        }
+      },
       "bindings": [
         {
           "type": "service",
@@ -23,7 +28,13 @@
     "web": {
       "root": "apps/web",
       "framework": "vite",
-      "buildCommand": "pnpm --filter @datachat/datasource-sdk build && pnpm --filter @datachat/shared build && pnpm --filter @datachat/web build"
+      "buildCommand": "pnpm --filter @datachat/datasource-sdk build && pnpm --filter @datachat/shared build && pnpm --filter @datachat/web build",
+      "rewrites": [
+        {
+          "source": "/(.*)",
+          "destination": "/index.html"
+        }
+      ]
     }
   },
   "rewrites": [

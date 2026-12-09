@@ -66,6 +66,10 @@ React Query v5 会传第二个参数；只断言一个参数的测试会失败�
 
 ## 部署与界面
 
+**Vercel Fastify 服务在 `buildCommand` 里产出 `dist/` 会劫持入口并丢失 ESM 上下文。**
+`@vercel/backends` 执行 `buildCommand` 后若检测到 `apps/server/dist/`，会忽略自身的 `rolldown` `.mjs` 打包与 `entrypoint: "src/index.ts"`，改按 `app` → `index` 顺序选中 `dist/app.js` 并直接把 `dist/` 扁平打进 `/var/task/`（无 `"type": "module"` 的 `package.json`，也破坏 `REPO_ROOT` 相对路径与 `agent/` 资产），导致运行时立即抛出 `SyntaxError: Cannot use import statement outside a module`（[vercel.json](vercel.json)）。
+规则：Vercel Fastify 服务的 `buildCommand` 只编译上游 workspace 依赖包（不执行 `@datachat/server build`），由 `@vercel/backends` 将 `src/index.ts` 打成 `.mjs`；并在 `services.server.functions["src/index.ts"].includeFiles` 显式声明运行时非 JS 资产（`apps/server/drizzle/**`、`agent/**`）。
+
 **`APP_ORIGIN` 必须包含公开端口。**
 CSRF/cookie 校验比较浏览器 origin；少了 `:9528`（或部署端口）就会拒绝登录。`COOKIE_SECURE` 默认跟随 origin 协议，除非显式覆盖。HTTP + IP 部署直到 `21cc5d5` 修正推导后才恢复登录。
 规则：用真实公开 URL 测试，不要只测 `localhost`；compose/env 示例保持一致。
