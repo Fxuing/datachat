@@ -444,6 +444,23 @@ describe("bootstrapAdmin", () => {
     );
     expect(countUsers(db)).toBe(0);
   });
+
+  it("derives a deterministic UUID for the bootstrap admin across fresh databases", async () => {
+    const first = openDb();
+    const second = openDb();
+
+    await bootstrapAdmin(first.db, { ...config, adminUsername: "admin" });
+    await bootstrapAdmin(second.db, { ...config, adminUsername: "Admin " });
+
+    const admin1 = findUserByUsername(first.db, "admin");
+    const admin2 = findUserByUsername(second.db, "admin");
+    expect(admin1).toBeDefined();
+    expect(admin2).toBeDefined();
+    expect(admin1?.id).toBe(admin2?.id);
+    expect(admin1?.id).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+  });
 });
 
 describe("users repository", () => {

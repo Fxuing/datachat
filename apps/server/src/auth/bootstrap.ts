@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { normalizeUsername } from "@datachat/shared";
 import type { AppConfig } from "../config.js";
 import type { Db } from "../db/client.js";
@@ -8,6 +8,21 @@ import { hashPassword } from "./password.js";
 
 export interface BootstrapLogger {
   info(fields: Record<string, unknown>, message: string): void;
+}
+
+/**
+ * Deterministic UUID derived from the bootstrap admin username so ephemeral
+ * multi-instance serverless deployments (e.g. Vercel) share a consistent `sub`.
+ */
+export function bootstrapAdminId(username: string): string {
+  const bytes = createHash("sha256")
+    .update(`datachat:bootstrap-admin:${normalizeUsername(username)}`)
+    .digest()
+    .subarray(0, 16);
+  bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x50;
+  bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
+  const hex = bytes.toString("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
 }
 
 /**
@@ -38,7 +53,7 @@ export async function bootstrapAdmin(
     const rows = tx
       .insert(users)
       .values({
-        id: randomUUID(),
+        id: bootstrapAdminId(username),
         username,
         passwordHash,
         role: "admin",
