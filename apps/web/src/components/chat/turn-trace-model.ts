@@ -27,6 +27,7 @@ export const TOOL_TITLES: Record<string, string> = {
   read_attachment: "读取附件内容",
   search_attachment: "检索附件内容",
   inspect_attachment_image: "查看附件图片",
+  inspect_excel: "探测 Excel 结构",
   read: "读取技能文档",
 };
 

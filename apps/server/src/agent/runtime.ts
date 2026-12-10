@@ -359,6 +359,7 @@ export class ConversationRuntime {
             conversationId: this.conversationId,
             turnAttachmentIds: job.attachmentIds,
             modelSupportsVision,
+            canRunCodeAnalysis: bundle.toolContext?.canRunCodeAnalysis === true,
           })
         : { promptPrefix: "", images: [] };
       const finalPrompt = attachmentContext.promptPrefix

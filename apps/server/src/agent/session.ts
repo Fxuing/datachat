@@ -19,6 +19,7 @@ import { defaultDriverRegistry, type DriverRegistry } from "../drivers/registry.
 import type { PoolRegistry } from "./datasource/pool.js";
 import { resolveConversationModel } from "./model-runtime.js";
 
+import { resolveAgentCapabilities } from "./capabilities.js";
 import { createConversationResources } from "./resources.js";
 import type { QuestionBridge } from "./question-bridge.js";
 import type { ScriptSandboxRunner } from "./skill-sandbox.js";
@@ -124,6 +125,20 @@ export async function createConversationSession(
 
   const providerIds = enabledProviderIds(input.db);
   const model = resolveConversationModel(input.runtime, conversation.modelId, providerIds);
+  const capabilities = resolveAgentCapabilities({
+    canUseSkills: input.canUseSkills,
+    skillsDir: input.skillsDir,
+    visualization: true,
+    canCreateReports: input.canCreateReports,
+    canExportData: input.canExportData,
+    canRunSkillScripts: input.canRunSkillScripts,
+    canRunCodeAnalysis: input.canRunCodeAnalysis,
+    skillScriptsEnabled: input.config.skillScriptsEnabled,
+    codeAnalysisEnabled: input.config.codeAnalysisEnabled,
+    hasSandboxRunner: Boolean(input.sandboxRunner),
+    sourceKind: isFileSession ? "file" : "datasource",
+    datasourceType,
+  });
 
   const { loader, workspaceDir, eventBus } = await createConversationResources({
     db: input.db,
@@ -137,6 +152,7 @@ export async function createConversationSession(
     canUseMemory: input.canUseMemory,
     ...(input.onMemoryUsed ? { onMemoryUsed: input.onMemoryUsed } : {}),
     ...(input.onSemanticUsed ? { onSemanticUsed: input.onSemanticUsed } : {}),
+    capabilities,
     datasourceName,
     datasourceType,
     ...(datasourceTypeLabel ? { datasourceTypeLabel } : {}),
@@ -160,6 +176,7 @@ export async function createConversationSession(
     // Without skills the read tool stays inside the empty conversation workspace.
     skillsDir: input.skillsDir ?? workspaceDir,
     modelSupportsVision: Array.isArray(model.input) && model.input.includes("image"),
+    canRunCodeAnalysis: capabilities.codeAnalysis,
   };
 
   const sessionManager = conversation.piSessionFile
@@ -179,10 +196,10 @@ export async function createConversationSession(
     thinkingLevel: toThinkingLevel(conversation.thinkingLevel),
     noTools: "builtin",
     customTools: buildAgentTools(toolContext, {
-      canCreateReports: input.canCreateReports,
-      canExportData: input.canExportData === true,
-      canRunSkillScripts: input.canRunSkillScripts === true,
-      canRunCodeAnalysis: input.canRunCodeAnalysis === true,
+      canCreateReports: capabilities.reports,
+      canExportData: capabilities.excelExport,
+      canRunSkillScripts: capabilities.skillScripts,
+      canRunCodeAnalysis: capabilities.codeAnalysis,
     }),
   });
   input.questionBridge.bind(eventBus);

@@ -39,9 +39,12 @@ import {
   type UploadedFileInput,
 } from "../services/file-import.js";
 import {
+  enrichConversationFileSummaries,
   removeConversationFileDir,
+  removeConversationRawFile,
   resolveConversationSqlitePath,
   sqliteFileExists,
+  writeConversationRawFile,
   writeTablesToSqlite,
 } from "../services/file-store.js";
 
@@ -184,6 +187,8 @@ function toPreviewFile(file: ParsedFileResult) {
     detectedHeaderRow: file.detectedHeaderRow,
     tableCount: file.tableCount,
     rowCount: file.rowCount,
+    complexity: file.profile.complexity,
+    complexityReasons: file.profile.complexityReasons,
     tables: file.tables.map((table) => ({
       tableName: table.tableName,
       displayName: table.displayName,
@@ -289,13 +294,26 @@ export async function conversationFileRoutes(
         const parsed = await parseUploadedFiles(inputs);
         const conversationId = randomUUID();
         const sqlitePath = resolveConversationSqlitePath(opts.config.dataDir, conversationId);
-        await writeTablesToSqlite(sqlitePath, parsed.allTables, { mode: "create" });
+        const fileIds = parsed.files.map(() => randomUUID());
 
         const now = Date.now();
         const fileSummaries: ConversationFileSummary[] = [];
         const tableSummaries: ConversationFileTableSummary[] = [];
 
         try {
+          await writeTablesToSqlite(sqlitePath, parsed.allTables, { mode: "create" });
+          for (let i = 0; i < parsed.files.length; i += 1) {
+            const file = parsed.files[i]!;
+            await writeConversationRawFile({
+              dataDir: opts.config.dataDir,
+              conversationId,
+              fileId: fileIds[i]!,
+              fileType: file.fileType,
+              buffer: inputs[i]!.buffer,
+              profile: file.profile,
+            });
+          }
+
           const conversation = opts.db.transaction((tx) => {
             const created = createConversation(tx, {
               id: conversationId,
@@ -306,8 +324,10 @@ export async function conversationFileRoutes(
               modelId: modelId ?? null,
               thinkingLevel: bodyParsed.data.thinkingLevel,
             });
-            for (const file of parsed.files) {
+            for (let i = 0; i < parsed.files.length; i += 1) {
+              const file = parsed.files[i]!;
               const fileRow = insertConversationFile(tx, {
+                id: fileIds[i]!,
                 conversationId: created.id,
                 userId: user.sub,
                 fileName: file.fileName,
@@ -318,7 +338,12 @@ export async function conversationFileRoutes(
                 rowCount: file.rowCount,
                 createdAt: now,
               });
-              fileSummaries.push(toConversationFileSummary(fileRow));
+              fileSummaries.push({
+                ...toConversationFileSummary(fileRow),
+                hasRawFile: true,
+                complexity: file.profile.complexity,
+                complexityReasons: file.profile.complexityReasons,
+              });
               for (const table of file.tables) {
                 const tableRow = insertConversationFileTable(tx, {
                   conversationId: created.id,
@@ -372,7 +397,10 @@ export async function conversationFileRoutes(
         return reply.code(404).send(errorBody("NOT_FOUND", "会话不存在"));
       }
       return {
-        files: listConversationFiles(opts.db, conversation.id),
+        files: await enrichConversationFileSummaries(
+          opts.config.dataDir,
+          listConversationFiles(opts.db, conversation.id),
+        ),
         tables: listConversationFileTables(opts.db, conversation.id),
       };
     },
@@ -417,45 +445,80 @@ export async function conversationFileRoutes(
         const mode = (await sqliteFileExists(sqlitePath)) ? "append" : "create";
         await writeTablesToSqlite(sqlitePath, parsed.allTables, { mode });
 
+        const fileIds = parsed.files.map(() => randomUUID());
+        const writtenRawFiles: Array<{ id: string; fileType: "xlsx" | "csv" }> = [];
         const now = Date.now();
         const addedFiles: ConversationFileSummary[] = [];
         const addedTables: ConversationFileTableSummary[] = [];
 
-        opts.db.transaction((tx) => {
-          for (const file of parsed.files) {
-            const fileRow = insertConversationFile(tx, {
+        try {
+          for (let i = 0; i < parsed.files.length; i += 1) {
+            const file = parsed.files[i]!;
+            const fileId = fileIds[i]!;
+            await writeConversationRawFile({
+              dataDir: opts.config.dataDir,
               conversationId: conversation.id,
-              userId: user.sub,
-              fileName: file.fileName,
+              fileId,
               fileType: file.fileType,
-              sizeBytes: file.sizeBytes,
-              headerRow: file.headerRow,
-              tableCount: file.tableCount,
-              rowCount: file.rowCount,
-              createdAt: now,
+              buffer: inputs[i]!.buffer,
+              profile: file.profile,
             });
-            addedFiles.push(toConversationFileSummary(fileRow));
-            for (const table of file.tables) {
-              const tableRow = insertConversationFileTable(tx, {
+            writtenRawFiles.push({ id: fileId, fileType: file.fileType });
+          }
+
+          opts.db.transaction((tx) => {
+            for (let i = 0; i < parsed.files.length; i += 1) {
+              const file = parsed.files[i]!;
+              const fileRow = insertConversationFile(tx, {
+                id: fileIds[i]!,
                 conversationId: conversation.id,
-                fileId: fileRow.id,
-                tableName: table.tableName,
-                displayName: table.displayName,
-                sheetName: table.sheetName,
-                rowCount: table.rowCount,
-                columns: table.columns,
-                sampleRows: table.sampleRows,
-                warnings: table.warnings,
+                userId: user.sub,
+                fileName: file.fileName,
+                fileType: file.fileType,
+                sizeBytes: file.sizeBytes,
+                headerRow: file.headerRow,
+                tableCount: file.tableCount,
+                rowCount: file.rowCount,
                 createdAt: now,
               });
-              addedTables.push(toConversationFileTableSummary(tableRow));
+              addedFiles.push({
+                ...toConversationFileSummary(fileRow),
+                hasRawFile: true,
+                complexity: file.profile.complexity,
+                complexityReasons: file.profile.complexityReasons,
+              });
+              for (const table of file.tables) {
+                const tableRow = insertConversationFileTable(tx, {
+                  conversationId: conversation.id,
+                  fileId: fileRow.id,
+                  tableName: table.tableName,
+                  displayName: table.displayName,
+                  sheetName: table.sheetName,
+                  rowCount: table.rowCount,
+                  columns: table.columns,
+                  sampleRows: table.sampleRows,
+                  warnings: table.warnings,
+                  createdAt: now,
+                });
+                addedTables.push(toConversationFileTableSummary(tableRow));
+              }
             }
-          }
-          touchConversation(tx, conversation.id, now);
-        });
+            touchConversation(tx, conversation.id, now);
+          });
+        } catch (appendErr) {
+          await Promise.all(
+            writtenRawFiles.map((item) =>
+              removeConversationRawFile(opts.config.dataDir, conversation.id, item.id, item.fileType),
+            ),
+          );
+          throw appendErr;
+        }
 
         return reply.code(201).send({
-          files: listConversationFiles(opts.db, conversation.id),
+          files: await enrichConversationFileSummaries(
+            opts.config.dataDir,
+            listConversationFiles(opts.db, conversation.id),
+          ),
           tables: listConversationFileTables(opts.db, conversation.id),
           addedFiles,
           addedTables,

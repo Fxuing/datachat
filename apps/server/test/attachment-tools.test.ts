@@ -301,4 +301,29 @@ describe("attachment tools and turn context", () => {
     expect(visionCtx.images[0]?.mimeType).toBe("image/png");
     expect(visionCtx.promptPrefix).not.toContain("<vision_unavailable>");
   });
+
+  it("mentions python_analyze for extracted tables only when canRunCodeAnalysis is true", async () => {
+    const withoutCode = await buildAttachmentTurnContext({
+      db,
+      dataDir: root,
+      conversationId,
+      turnAttachmentIds: [attachmentId],
+      modelSupportsVision: false,
+      canRunCodeAnalysis: false,
+    });
+    expect(withoutCode.promptPrefix).toContain("提取表格: table_1");
+    expect(withoutCode.promptPrefix).toContain("db_query");
+    expect(withoutCode.promptPrefix).not.toContain("python_analyze");
+
+    const withCode = await buildAttachmentTurnContext({
+      db,
+      dataDir: root,
+      conversationId,
+      turnAttachmentIds: [attachmentId],
+      modelSupportsVision: false,
+      canRunCodeAnalysis: true,
+    });
+    expect(withCode.promptPrefix).toContain("python_analyze");
+    expect(withCode.promptPrefix).toContain("attachmentId");
+  });
 });

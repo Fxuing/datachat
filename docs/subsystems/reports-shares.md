@@ -18,7 +18,7 @@
 
 ## 报告路径
 
-1. `create_report` 需要 `report.create`，检查会话属于当前用户，并校验每个 artifact id：属于该用户、同一会话、不重复。缺失/他人的 artifact 一律拒绝。`create_report` 工具说明及 [`system.md`](../../agent/prompts/system.md) 明确告知模型报告详情页原生支持导出 Word（`.docx`）、HTML、Markdown 与打印 PDF，引导用户前往报告详情页导出，不在聊天中伪造导出文件。
+1. `create_report` 需要 `report.create`，检查会话属于当前用户，并校验每个 artifact id：属于该用户、同一会话、不重复。缺失/他人的 artifact 一律拒绝。`create_report` 工具说明及 [`modules/report.md`](../../agent/prompts/modules/report.md) 明确告知模型报告详情页原生支持导出 Word（`.docx`）、HTML、Markdown 与打印 PDF，引导用户前往报告详情页导出，不在聊天中伪造导出文件。
 2. 未提供 Markdown 时，服务根据引用的 artifact（列 + 预览行）生成；提供的 Markdown 要校验长度/数量。
 3. 报告保存 `markdown` 和 `artifact_ids`（JSON），不复制行数据；渲染报告时解析当前 artifact 内容。
 4. `GET /api/reports` 按当前登录用户列出自有报告，支持标题 `q`（`instr(lower(...))` 字面匹配）、`source`（`chat`/`scheduled`）、`datasourceId` 筛选与分页，并在返回前逐条执行 `reportScopeVisible` 过滤，对超出当前部门范围的受控历史报告予以隐藏。报告详情可由属主或管理员读取。缺失和他人报告返回相同的 not-found 形状。

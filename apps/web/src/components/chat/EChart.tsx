@@ -69,11 +69,20 @@ function withChartTheme(option: ChartOption, theme: Theme): ChartOption {
     if (Array.isArray(axis)) return axis.map(styleAxis);
     if (!axis || typeof axis !== "object") return axis;
     const value = axis as AxisLike;
+    const axisLine = (value.axisLine as AxisLike | undefined) ?? {};
+    const splitLine = (value.splitLine as AxisLike | undefined) ?? {};
     return {
       ...value,
+      nameTextStyle: { color: ink, ...(value.nameTextStyle as object | undefined) },
       axisLabel: { color: ink, ...(value.axisLabel as object | undefined) },
-      axisLine: { lineStyle: { color: line }, ...(value.axisLine as object | undefined) },
-      splitLine: { lineStyle: { color: line }, ...(value.splitLine as object | undefined) },
+      axisLine: {
+        ...axisLine,
+        lineStyle: { color: line, ...(axisLine.lineStyle as object | undefined) },
+      },
+      splitLine: {
+        ...splitLine,
+        lineStyle: { color: line, ...(splitLine.lineStyle as object | undefined) },
+      },
     };
   };
 

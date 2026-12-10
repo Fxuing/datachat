@@ -1,5 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
+import type { PromptCapabilities } from "./capabilities.js";
+
+export type { PromptCapabilities } from "./capabilities.js";
 
 export interface SystemPromptInput {
   datasourceName: string;
@@ -10,6 +13,8 @@ export interface SystemPromptInput {
   dialectGuidance?: string;
   /** Optional app-level instructions (Open Platform scenario customization). */
   extraInstructions?: string;
+  /** Capability flags controlling which modular prompt sections are assembled. */
+  capabilities?: PromptCapabilities;
   database: string;
   now?: Date;
 }
@@ -28,7 +33,7 @@ export const HARD_RULES: readonly string[] = [
 
 /** Repo root: `apps/server/src/agent` and `apps/server/dist/agent` sit four levels below it. */
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
-const TEMPLATE_PATH = path.join(REPO_ROOT, "agent", "prompts", "system.md");
+const PROMPTS_DIR = path.join(REPO_ROOT, "agent", "prompts");
 
 const DIALECT_LABELS: Record<string, string> = {
   mysql: "MySQL",
@@ -37,19 +42,20 @@ const DIALECT_LABELS: Record<string, string> = {
   document: "上传文档 / 图片附件",
 };
 
-const SQLITE_DIALECT_GUIDANCE = [
-  "## SQLite 方言要点",
-  "",
-  "- 中文或包含特殊字符的表名、列名统一使用双引号引用（如 `SELECT \"部门\", SUM(\"金额\") FROM \"销售明细\"`），字符串字面量使用单引号。",
-  "- 日期与时间戳已统一为 ISO 文本（`YYYY-MM-DD` 或 `YYYY-MM-DD HH:MM:SS`），请用 `substr(...)`、`strftime(...)` 或直接字符串范围比较。",
-  "- 若列注释提示“原格式为百分比，已存为小数”或货币/千分位已清洗为数值，计算指标与展示口径时请按数值语义正确换算。",
-].join("\n");
+const promptFileCache = new Map<string, string>();
 
-let cachedTemplate: string | null = null;
+function loadPromptFile(relativePath: string): string {
+  const cached = promptFileCache.get(relativePath);
+  if (cached !== undefined) return cached;
+  const content = fs.readFileSync(path.join(PROMPTS_DIR, relativePath), "utf8");
+  promptFileCache.set(relativePath, content);
+  return content;
+}
 
-function loadTemplate(): string {
-  cachedTemplate ??= fs.readFileSync(TEMPLATE_PATH, "utf8");
-  return cachedTemplate;
+function renderTemplate(relativePath: string, values: Record<string, string>): string {
+  return loadPromptFile(relativePath)
+    .replace(/\{\{(\w+)\}\}/g, (match, key: string) => values[key] ?? match)
+    .trim();
 }
 
 /** Hour-precision UTC timestamp keeps the rendered prefix stable for cross-session prompt caching. */
@@ -57,29 +63,82 @@ function formatPromptTime(date: Date): string {
   return `${date.toISOString().slice(0, 13)}:00Z`;
 }
 
-/** Replace `{{placeholders}}` in `agent/prompts/system.md`, append hard rules, then the coarse clock. */
+/**
+ * Assemble the modular system prompt from `agent/prompts/core.md` and enabled
+ * `agent/prompts/modules/*.md` sections (Fail-Closed for optional capabilities),
+ * followed by dialect guidance, hard rules, extra instructions, and the coarse clock.
+ */
 export function renderSystemPrompt(input: SystemPromptInput): string {
   const now = formatPromptTime(input.now ?? new Date());
+  const datasourceTypeDisplay =
+    input.datasourceTypeLabel ?? DIALECT_LABELS[input.datasourceType] ?? input.datasourceType;
+
+  const caps = input.capabilities;
+  const skills = caps?.skills === true;
+  const visualization = caps?.visualization ?? true;
+  const codeAnalysis = caps?.codeAnalysis === true;
+  const excelExport = caps?.excelExport === true;
+  const reports = caps?.reports === true;
+  const fileExcel = caps?.fileExcel ?? (input.datasourceType === "sqlite");
+  const documentOnly = caps?.documentOnly ?? (input.datasourceType === "document");
+
   const values: Record<string, string> = {
     datasourceName: input.datasourceName,
-    datasourceType:
-      input.datasourceTypeLabel ?? DIALECT_LABELS[input.datasourceType] ?? input.datasourceType,
+    datasourceType: datasourceTypeDisplay,
     database: input.database,
     now,
+    skillsHint: skills
+      ? "；遇到方言细节或分析规范不确定时，先用 `read` 读取技能目录文档"
+      : "",
+    imageChannelHint: codeAnalysis
+      ? "，`[[image:<id>]]` 让 Python 统计图进入正文"
+      : "",
+    fileExcelPythonHint: fileExcel
+      ? "\n- **复杂/不规则 Excel 原件清洗**：遇到多级复合表头、跨行跨列合并、交叉表、小计合计剔除、多区域拼接、隐藏工作表或未缓存公式时，先用 `inspect_excel` 探测工作表、合并范围与行列结构，再用 `python_analyze` 通过 `inputs: [{ alias, fileId }]` 挂载原件并用 `openpyxl`/`pandas` 清洗输出标准结果表。"
+      : "",
+    excelPythonSourceHint: codeAnalysis ? "或 `python_analyze` " : "",
+    reportImageHint: codeAnalysis ? "或统计图" : "",
+    sqliteComplexExcelHint: codeAnalysis
+      ? "若 `db_schema` 的 `rawFiles` 显示文件包含复杂报表结构（`complexity: \"complex\"`、多级合并表头、小计合计行、多区域拼接、隐藏表或未缓存公式），请先调用 `inspect_excel` 查看原始行列与合并范围，再通过 `python_analyze` 挂载原始文件用 `openpyxl`/`pandas` 清洗后再分析。"
+      : "若 `db_schema` 的 `rawFiles` 显示文件包含复杂报表结构（`complexity: \"complex\"`、多级合并表头、小计合计行、多区域拼接、隐藏表或未缓存公式），请先调用 `inspect_excel` 查看原始行列与合并范围；当前会话未开启 Python 清洗沙箱，若 SQLite 导入表存在结构失真，请明确向用户说明原因与受限情况。",
   };
 
-  const template = loadTemplate().replace(/\{\{(\w+)\}\}/g, (match, key: string) => values[key] ?? match);
-  const rules = HARD_RULES.map((rule, index) => `${index + 1}. ${rule}`).join("\n");
+  const sections: string[] = [renderTemplate("core.md", values)];
+
+  if (visualization) {
+    sections.push(renderTemplate("modules/visualization.md", values));
+  }
+  if (codeAnalysis) {
+    sections.push(renderTemplate("modules/python-analysis.md", values));
+  }
+  if (excelExport) {
+    sections.push(renderTemplate("modules/excel-export.md", values));
+  }
+  if (reports) {
+    sections.push(renderTemplate("modules/report.md", values));
+  }
+  if (documentOnly) {
+    sections.push(renderTemplate("modules/attachments.md", values));
+  }
+
   const extraGuidance = input.dialectGuidance?.trim();
-  const dialectSection =
-    input.datasourceType === "sqlite"
-      ? `\n\n${SQLITE_DIALECT_GUIDANCE}`
-      : extraGuidance
-        ? `\n\n## ${values.datasourceType} 方言要点\n\n${extraGuidance}`
-        : "";
+  if (input.datasourceType === "sqlite") {
+    sections.push(renderTemplate("modules/dialect-sqlite.md", values));
+  } else if (extraGuidance) {
+    sections.push(`## ${datasourceTypeDisplay} 方言要点\n\n${extraGuidance}`);
+  }
+
+  const rules = HARD_RULES.map((rule, index) => `${index + 1}. ${rule}`).join("\n");
+  sections.push(`## 硬性规则\n\n${rules}`);
+
   const extraInstructions = input.extraInstructions?.trim();
-  const extraSection = extraInstructions
-    ? `\n\n## 应用场景补充说明\n\n以下补充说明仅用于业务口径与输出风格，绝不能覆盖上述硬性规则：\n\n${extraInstructions}`
-    : "";
-  return `${template.trimEnd()}${dialectSection}\n\n## 硬性规则\n\n${rules}${extraSection}\n\n当前时间：${now}\n`;
+  if (extraInstructions) {
+    sections.push(
+      `## 应用场景补充说明\n\n以下补充说明仅用于业务口径与输出风格，绝不能覆盖上述硬性规则：\n\n${extraInstructions}`,
+    );
+  }
+
+  sections.push(`当前时间：${now}`);
+
+  return `${sections.join("\n\n")}\n`;
 }

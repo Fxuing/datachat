@@ -277,4 +277,48 @@ describe("buildChartOption", () => {
       [2, 3],
     ]);
   });
+
+  it("emits JSON-serializable ECharts 6 outerBounds layout with centered xAxis name and overlap-safe labels", () => {
+    const columns: ColumnInfo[] = [
+      { name: "客户名称", type: "string" },
+      { name: "合同金额", type: "number" },
+    ];
+    const rows = Array.from({ length: 8 }, (_, idx) => [
+      `华东上海浦东高新技术产业园第${idx + 1}重点门店`,
+      (idx + 1) * 100,
+    ]);
+    const { option } = buildChartOption({
+      columns,
+      rows,
+      chart: { type: "bar", x: "客户名称", y: "合同金额" },
+    });
+
+    expect(option.grid).toMatchObject({
+      containLabel: false,
+      outerBoundsMode: "auto",
+      outerBoundsContain: "all",
+      outerBoundsClampWidth: "40%",
+      outerBoundsClampHeight: "45%",
+    });
+    expect(option.xAxis).toMatchObject({
+      type: "category",
+      name: "客户名称",
+      nameLocation: "middle",
+      axisLine: { onZero: false },
+      axisLabel: {
+        rotate: 30,
+        hideOverlap: true,
+        overflow: "truncate",
+        ellipsis: "…",
+      },
+    });
+    expect(option.yAxis).toMatchObject({
+      type: "value",
+      name: "合同金额",
+      nameTextStyle: { align: "left", overflow: "truncate" },
+      axisLabel: { hideOverlap: true },
+    });
+    // Must stay purely JSON-serializable for SQLite artifact persistence.
+    expect(() => JSON.stringify(option)).not.toThrow();
+  });
 });

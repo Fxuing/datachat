@@ -23,6 +23,131 @@ const MACHINE_NAME = /^[a-z][a-z0-9_]*$/i;
 const MAX_PIE_SLICES = 20;
 const OTHER_SLICE = "其他";
 
+function displayUnits(text: string): number {
+  let units = 0;
+  for (const ch of text) {
+    units += ch.charCodeAt(0) > 127 ? 2 : 1;
+  }
+  return units;
+}
+
+function truncateAxisLabel(raw: unknown, maxUnits: number): string {
+  const text = String(raw ?? "");
+  let units = 0;
+  let out = "";
+  for (const ch of text) {
+    const w = ch.charCodeAt(0) > 127 ? 2 : 1;
+    if (units + w > maxUnits) return `${out}…`;
+    units += w;
+    out += ch;
+  }
+  return text;
+}
+
+function shouldRotateCategoryLabels(labels: string[], isDateAxis: boolean): boolean {
+  if (isDateAxis || labels.length <= 1) return false;
+  let maxUnits = 0;
+  for (const label of labels) {
+    maxUnits = Math.max(maxUnits, displayUnits(label));
+  }
+  return (
+    labels.length > 12 ||
+    (labels.length > 6 && maxUnits > 12) ||
+    (labels.length > 4 && maxUnits > 18)
+  );
+}
+
+function stripMachineAxisName(axis: Axis): Axis {
+  if (typeof axis.name !== "string" || !MACHINE_NAME.test(axis.name)) return axis;
+  return { ...axis, name: "" };
+}
+
+function hasAxisName(axis: unknown): boolean {
+  return asArray(axis as Axis | Axis[] | undefined).some(
+    (entry) => typeof entry.name === "string" && entry.name.trim().length > 0,
+  );
+}
+
+function normalizeCartesianXAxis(axis: Axis): Axis {
+  const clean = stripMachineAxisName(axis);
+  const isCategory = clean.type === "category" && Array.isArray(clean.data);
+  const isDateAxis = categories(clean) !== null;
+  const labels = isCategory ? (clean.data as unknown[]).map((v) => String(v ?? "")) : [];
+  const shouldRotate = isCategory && shouldRotateCategoryLabels(labels, isDateAxis);
+  const maxUnitsCap = shouldRotate ? 14 : labels.length > 6 ? 12 : 16;
+  const labelWidth = shouldRotate ? 96 : labels.length > 6 ? 88 : 112;
+  const existingLabel = (clean.axisLabel as Record<string, unknown> | undefined) ?? {};
+  const existingFormatter =
+    typeof existingLabel.formatter === "function" ? existingLabel.formatter : undefined;
+  const showName = typeof clean.name === "string" && clean.name.trim().length > 0;
+
+  let nextAxisLabel: Record<string, unknown>;
+  if (isDateAxis) {
+    nextAxisLabel = {
+      ...existingLabel,
+      rotate: 0,
+      hideOverlap: true,
+    };
+  } else if (isCategory) {
+    nextAxisLabel = {
+      ...existingLabel,
+      rotate: shouldRotate ? 30 : 0,
+      hideOverlap: true,
+      width: labelWidth,
+      overflow: "truncate",
+      ellipsis: "…",
+      formatter: existingFormatter ?? ((raw: unknown) => truncateAxisLabel(raw, maxUnitsCap)),
+    };
+  } else {
+    nextAxisLabel = {
+      ...existingLabel,
+      hideOverlap: true,
+    };
+  }
+
+  return {
+    ...clean,
+    axisLine: {
+      ...(clean.axisLine as object | undefined),
+      onZero: false,
+    },
+    ...(showName
+      ? {
+          nameLocation: "middle",
+          nameGap: shouldRotate ? 56 : 26,
+          nameTextStyle: {
+            overflow: "truncate",
+            width: 160,
+            ...(clean.nameTextStyle as object | undefined),
+          },
+        }
+      : {}),
+    axisLabel: nextAxisLabel,
+  };
+}
+
+function normalizeCartesianYAxis(axis: Axis): Axis {
+  const clean = stripMachineAxisName(axis);
+  const showName = typeof clean.name === "string" && clean.name.trim().length > 0;
+  return {
+    ...clean,
+    axisLabel: {
+      ...(clean.axisLabel as object | undefined),
+      hideOverlap: true,
+    },
+    ...(showName
+      ? {
+          nameTextStyle: {
+            align: "left",
+            overflow: "truncate",
+            width: 160,
+            ...(clean.nameTextStyle as object | undefined),
+          },
+        }
+      : {}),
+  };
+}
+
 function asArray<T>(value: T | T[] | undefined): T[] {
   if (value === undefined || value === null) return [];
   return Array.isArray(value) ? value : [value];
@@ -161,37 +286,64 @@ function normalizeInternal(
           }
         : entry,
     );
-  } else if (rawSeries.length > 1) {
-    next.legend = { ...(option.legend as object | undefined), top: 4 };
+    if (option.yAxis) {
+      next.yAxis = Array.isArray(option.yAxis)
+        ? (option.yAxis as Axis[]).map(stripMachineAxisName)
+        : stripMachineAxisName(option.yAxis as Axis);
+    }
+    if (next.xAxis) {
+      next.xAxis = Array.isArray(next.xAxis)
+        ? (next.xAxis as Axis[]).map(stripMachineAxisName)
+        : stripMachineAxisName(next.xAxis as Axis);
+    }
+    return next;
+  }
+
+  const hasLegend = rawSeries.length > 1;
+  if (hasLegend) {
+    next.legend = { type: "scroll", ...(option.legend as object | undefined), top: 4 };
   } else {
     delete next.legend;
   }
 
-  if (!isPie) {
-    next.grid = {
-      left: 12,
-      right: 20,
-      bottom: 12,
-      top: rawSeries.length > 1 ? 44 : 20,
-      containLabel: true,
-      ...(option.grid as object | undefined),
-    };
-  }
-
-  const stripName = (axis: Axis): Axis => {
-    if (typeof axis.name !== "string" || !MACHINE_NAME.test(axis.name)) return axis;
-    return { ...axis, name: "" };
-  };
   if (option.yAxis) {
     next.yAxis = Array.isArray(option.yAxis)
-      ? (option.yAxis as Axis[]).map(stripName)
-      : stripName(option.yAxis as Axis);
+      ? (option.yAxis as Axis[]).map(normalizeCartesianYAxis)
+      : normalizeCartesianYAxis(option.yAxis as Axis);
   }
   if (next.xAxis) {
     next.xAxis = Array.isArray(next.xAxis)
-      ? (next.xAxis as Axis[]).map(stripName)
-      : stripName(next.xAxis as Axis);
+      ? (next.xAxis as Axis[]).map(normalizeCartesianXAxis)
+      : normalizeCartesianXAxis(next.xAxis as Axis);
   }
+
+  const hasYName = hasAxisName(next.yAxis);
+  const rawGrid =
+    option.grid && typeof option.grid === "object" && !Array.isArray(option.grid)
+      ? { ...(option.grid as Record<string, unknown>) }
+      : {};
+  delete rawGrid.containLabel;
+
+  // ECharts 6 requires `outerBounds` instead of unregistered `containLabel: true`,
+  // otherwise `xAxis.name` overflows right and rotated labels crush the plot height.
+  next.grid = {
+    ...rawGrid,
+    left: 16,
+    right: 16,
+    top: hasLegend ? (hasYName ? 52 : 40) : hasYName ? 34 : 20,
+    bottom: 16,
+    containLabel: false,
+    outerBoundsMode: "auto",
+    outerBounds: {
+      left: 8,
+      right: 12,
+      top: hasLegend ? 32 : 8,
+      bottom: 8,
+    },
+    outerBoundsContain: "all",
+    outerBoundsClampWidth: "40%",
+    outerBoundsClampHeight: "45%",
+  };
 
   return next;
 }

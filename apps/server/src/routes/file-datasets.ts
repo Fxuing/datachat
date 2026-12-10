@@ -42,7 +42,10 @@ import { resolveDefaultModelId } from "../services/app-settings.js";
 import { toConversationResponse } from "../services/conversation-service.js";
 import { enabledProviderIds } from "../services/llm-catalog.js";
 import {
+  copyConversationRawFilesToDataset,
+  copyDatasetRawFilesToConversation,
   copySqliteFile,
+  enrichConversationFileSummaries,
   removeConversationFileDir,
   removeDatasetDir,
   resolveConversationSqlitePath,
@@ -158,6 +161,12 @@ export async function fileDatasetRoutes(
       const datasetId = randomUUID();
       const destSqlite = resolveDatasetSqlitePath(opts.config.dataDir, datasetId);
       const sizeBytes = await copySqliteFile(srcSqlite, destSqlite);
+      await copyConversationRawFilesToDataset({
+        dataDir: opts.config.dataDir,
+        conversationId: conversation.id,
+        datasetId,
+        files,
+      });
 
       const fileType: "xlsx" | "csv" =
         files.length > 0 && files.every((file) => file.fileType === "csv") ? "csv" : "xlsx";
@@ -299,8 +308,15 @@ export async function fileDatasetRoutes(
       }
 
       const conversationId = randomUUID();
+      const primaryFileId = randomUUID();
       const destSqlite = resolveConversationSqlitePath(opts.config.dataDir, conversationId);
       await copySqliteFile(srcSqlite, destSqlite);
+      const copiedRaw = await copyDatasetRawFilesToConversation({
+        dataDir: opts.config.dataDir,
+        datasetId: dataset.id,
+        conversationId,
+        primaryFileId,
+      });
 
       const now = Date.now();
       const fileSummaries: ConversationFileSummary[] = [];
@@ -318,6 +334,7 @@ export async function fileDatasetRoutes(
             thinkingLevel: body.data.thinkingLevel,
           });
           const fileRow = insertConversationFile(tx, {
+            id: primaryFileId,
             conversationId: created.id,
             userId: user.sub,
             fileName: `${dataset.name}（数据集）`,
@@ -329,6 +346,21 @@ export async function fileDatasetRoutes(
             createdAt: now,
           });
           fileSummaries.push(toConversationFileSummary(fileRow));
+          for (const extra of copiedRaw.extraFiles) {
+            const extraRow = insertConversationFile(tx, {
+              id: extra.fileId,
+              conversationId: created.id,
+              userId: user.sub,
+              fileName: extra.fileName,
+              fileType: extra.fileType,
+              sizeBytes: extra.sizeBytes,
+              headerRow: 1,
+              tableCount: 0,
+              rowCount: 0,
+              createdAt: now,
+            });
+            fileSummaries.push(toConversationFileSummary(extraRow));
+          }
           for (const table of tables) {
             const tableRow = insertConversationFileTable(tx, {
               conversationId: created.id,
@@ -347,9 +379,13 @@ export async function fileDatasetRoutes(
           return created;
         });
 
+        const enrichedFiles = await enrichConversationFileSummaries(
+          opts.config.dataDir,
+          fileSummaries,
+        );
         return reply.code(201).send({
           conversation: toConversationResponse(conversation),
-          files: fileSummaries,
+          files: enrichedFiles,
           tables: tableSummaries,
         });
       } catch (dbError) {

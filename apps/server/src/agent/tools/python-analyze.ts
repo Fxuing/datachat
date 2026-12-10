@@ -36,12 +36,12 @@ const pythonAnalyzeParameters = Type.Object({
     minLength: 1,
     maxLength: MAX_CODE_CHARS,
     description:
-      "要执行的 Python 3 代码（内置 numpy、pandas、scipy、statsmodels、scikit-learn、matplotlib）。输入数据在 os.environ['DC_INPUT_DIR']/<alias>.jsonl（以及 manifest.json）；可选汇总 JSON 写入 DC_OUTPUT_DIR/summary.json，派生结果表写入 DC_OUTPUT_DIR/columns.json 与 result.jsonl，静态统计图写入 DC_CHARTS_DIR/*.png（可选 charts/manifest.json 指定标题）。",
+      "要执行的 Python 3 代码（内置 numpy、pandas、scipy、statsmodels、scikit-learn、matplotlib、openpyxl、xlrd）。输入数据集在 os.environ['DC_INPUT_DIR']/<alias>.jsonl，原始上传 Excel/CSV 文件在 os.environ['DC_INPUT_DIR']/<alias>.<ext>（以及 manifest.json 中的 inputs/files）；可选汇总 JSON 写入 DC_OUTPUT_DIR/summary.json，派生结果表写入 DC_OUTPUT_DIR/columns.json 与 result.jsonl，静态统计图写入 DC_CHARTS_DIR/*.png（可选 charts/manifest.json 指定标题）。",
   }),
   inputs: Type.Optional(
     Type.Array(sandboxInputItemSchema, {
       maxItems: SANDBOX_MAX_INPUTS,
-      description: `最多 ${SANDBOX_MAX_INPUTS} 个输入数据集（来自当前会话已产出的 result artifact）`,
+      description: `最多 ${SANDBOX_MAX_INPUTS} 个输入数据集或原始文件（来自当前会话 result artifact、附件表格或 fileId 原始 Excel/CSV）`,
     }),
   ),
   params: Type.Optional(
@@ -80,14 +80,22 @@ export function createPythonAnalyzeTool(
     name: "python_analyze",
     label: "执行代码分析",
     description:
-      "在无网络、无数据库直连的隔离 Python 沙箱中执行一次性统计与算法分析代码（可用 numpy、pandas、scipy、statsmodels、scikit-learn、matplotlib）。可读取当前会话的 result artifact 或附件提取表格（不可直接访问数据库）。严格遵循分工边界：禁止用于常规筛选、排序、Top-N、COUNT/SUM/AVG/MIN/MAX、简单 GROUP BY（由 db_query 在数据库内完成）或普通柱/折/饼图（由 make_chart 生成），也禁止直接基于 truncated: true 的截断样本计算全量总计（应先回 SQL 预聚合）；优先用于不要在 SQL 中硬凑的假设检验/p 值、精确分位数、相关性矩阵与回归拟合、分布检验、同期群矩阵、异常检测、趋势预测、多查询结果集联算，以及箱线图/回归散点图/热力图等统计静图（[[image:<id>]]）。",
+      "在无网络、无数据库直连的隔离 Python 沙箱中执行一次性统计、复杂报表清洗与算法分析代码（可用 numpy、pandas、scipy、statsmodels、scikit-learn、matplotlib、openpyxl、xlrd）。可读取当前会话的 result artifact、附件提取表格或通过 fileId 直接挂载原始上传 Excel/CSV 文件（不可直接访问数据库）。严格遵循分工边界：标准二维表或常规筛选、排序、Top-N、COUNT/SUM/AVG/MIN/MAX、简单 GROUP BY 仍由 db_query 在数据库内完成，普通柱/折/饼图由 make_chart 生成，禁止基于 truncated: true 的截断样本算全量总计；优先用于复杂/不规则 Excel（多级复合表头、跨行跨列合并、交叉表、小计合计剔除、多区域拆分、隐藏表、未缓存公式）清洗与建模，以及假设检验/p 值、精确分位数、相关性与回归拟合、分布检验、同期群矩阵、异常检测、趋势预测、多查询联算和箱线图/热力图等统计静图（[[image:<id>]]）。",
     parameters: pythonAnalyzeParameters,
     async execute(_toolCallId, params, signal) {
       const title = params.title?.trim() || undefined;
       const codeText = (params.code ?? "").trim();
       const inputItems = params.inputs ?? [];
       const inputArtifactIds = inputItems
-        .map((item) => item.artifactId ?? (item.attachmentId ? `${item.attachmentId}:${item.tableId ?? "table_1"}` : ""))
+        .map(
+          (item) =>
+            item.artifactId ??
+            (item.fileId
+              ? `file:${item.fileId}`
+              : item.attachmentId
+                ? `${item.attachmentId}:${item.tableId ?? "table_1"}`
+                : ""),
+        )
         .filter(Boolean);
 
       const writeAudit = (
@@ -209,6 +217,7 @@ export function createPythonAnalyzeTool(
           {
             scriptCode: codeText,
             inputs: prepared.datasets,
+            ...(prepared.rawFiles.length > 0 ? { rawFiles: prepared.rawFiles } : {}),
             params: scriptParams,
             timeoutMs,
             maxOutputBytes,

@@ -9,7 +9,8 @@
 | 守卫 | 解析/白名单校验语句、拒绝写入/系统访问、注入带上限的 limit | [`guard.ts`](../../apps/server/src/agent/sql/guard.ts) |
 | 执行器 | 在只读 pool 或隔离 SQLite 子进程上执行一条语句、流式返回行、执行超时/中止 | [`executor.ts`](../../apps/server/src/agent/sql/executor.ts) |
 | 查询服务 | 授权、读取设置、守卫、范围改写、执行、写 snapshot/artifact、记审计 | [`query-service.ts`](../../apps/server/src/services/query-service.ts) |
-| 文件导入与存储 | 解析 `.xlsx`/`.csv`、类型推断与每会话独立 SQLite 存储 | [`file-import.ts`](../../apps/server/src/services/file-import.ts)、[`file-store.ts`](../../apps/server/src/services/file-store.ts) |
+| 文件导入与存储 | 解析 `.xlsx`/`.csv`、复杂度探针、原件保留与每会话独立 SQLite 存储 | [`file-import.ts`](../../apps/server/src/services/file-import.ts)、[`file-store.ts`](../../apps/server/src/services/file-store.ts) |
+| 原始表格探测 | 读取会话原始 `.xlsx`/`.csv` 行列窗口、合并区间、公式与样式 | [`inspect-excel.ts`](../../apps/server/src/agent/tools/inspect-excel.ts) |
 | 范围改写 | 按部门策略包派生表并绑定过滤参数 | [`scope.ts`](../../apps/server/src/agent/sql/scope.ts)、[`data-scope.ts` 服务](../../apps/server/src/services/data-scope.ts) |
 | Artifact 存储 | JSONL 行 + 元数据；图表 spec；读取/预览/导出 | [`artifacts.ts`](../../apps/server/src/services/artifacts.ts) |
 | 审计 | 为 ok/rejected/error 写 `query_audit` | [`audit.ts`](../../apps/server/src/services/audit.ts) |
@@ -41,7 +42,8 @@ tool/route
 
 - `guardSql` 只允许只读语句类型（含 SQLite `EXPLAIN [QUERY PLAN] SELECT ...`）；拒绝写入/DDL、系统 schema、`sqlite_*` 系统表、非 `main` 外部库、锁、hint、危险函数（含 SQLite `load_extension` / `randomblob` / `zeroblob` 等）和过多表。它返回实际发送的 SQL，包括注入的 limit。
 - `executeReadOnly` 对 MySQL/PostgreSQL 使用数据源只读 pool，对文件分析会话（`sqlite` 方言）通过 `node:child_process` 在独立隔离子进程中以 `{ readonly: true, fileMustExist: true }` 和 `PRAGMA query_only = ON` 执行查询，超时或中止时发送 `SIGKILL` 强制终止进程并释放文件句柄；行数据流式写给 artifact writer，内存只保留预览窗口。`rowCount` 统计所有返回行；`truncated` 表示是否碰到上限。
-- 文件分析会话通过 `runGuardedFileQuery` 走同一条守卫与 artifact 落盘路径（`authorizeFileConversationAccess` → `guardSql(sqlite)` → `executeReadOnly(sqlite)` → `ArtifactStore` → `query_audit` 中 `datasourceId = null`、`detail_json.sourceKind = "file"`）。上传的 Excel/CSV 原文仅导入 `DATA_DIR/files/<conversationId>/data.sqlite`（`DELETE` 日志模式），主元数据数据库只保存文件与表结构元数据及最多 3 行样例。
+- 文件分析会话通过 `runGuardedFileQuery` 走同一条守卫与 artifact 落盘路径（`authorizeFileConversationAccess` → `guardSql(sqlite)` → `executeReadOnly(sqlite)` → `ArtifactStore` → `query_audit` 中 `datasourceId = null`、`detail_json.sourceKind = "file"`）。上传的 Excel/CSV 一方面扁平化导入 `DATA_DIR/files/<conversationId>/data.sqlite`（`DELETE` 日志模式），另一方面在 `DATA_DIR/files/<conversationId>/raw/<fileId>.<ext>` 保留原始工作簿并在 `<fileId>.profile.json` 记录结构复杂度（`standard` / `complex`、多级表头/横向合并/小计合计行/多区域/未缓存公式/隐藏表线索）；主元数据数据库只保存文件与表结构元数据及最多 3 行样例（`/api/files/preview` 不写磁盘）。当第三方工具（如 `openpyxl`、帆软或 Excel）导出的 `.xlsx` 包含内嵌图表、绘图、VML 批注或表格元数据（`tableParts`）导致 `ExcelJS` 解析报错（如 `reading 'anchors'` / `reading 'name'`）时，`loadXlsxWorkbook` 会自动回退为对内存副本剥离绘图与辅助 XML 层后再解析单元格与合并/公式元数据，同时保持 `raw/` 中原始 `.xlsx` 原封不动。针对未缓存 `<v>` 值的公式单元格，`excel-formula.ts` 基于 `fast-formula-parser` 在内存自动重算依赖链、跨表引用与常用聚合/排名/查找函数（并将重算值写入导入表格、裁剪首尾全空边距列、`inspect_excel` 与挂载进 Python 沙箱的 `.xlsx` 内存副本 `<v>` 节点，使 `openpyxl(..., data_only=True)` 与 `pandas.read_excel()` 既能读取计算结果也能读取原公式）。
+- 面对多级表头、帆软交叉表或小计/多块拼接等复杂报表时，模型可在文件会话调用只读工具 `inspect_excel`（按 `conversationId` + `userId` 鉴权并限定单次最多 50 行 × 30 列窗口）查看原始行列、合并区间、公式与可选样式，再通过 `python_analyze`（或技能脚本）的 `inputs: [{ alias, fileId }]` 经 `POST /execute` 的 `rawFiles` 载荷将原件以只读（`0o400`）写入沙箱临时目录 `DC_INPUT_DIR/<alias>.<ext>`，使用沙箱内置的 `openpyxl` / `xlrd` / `pandas` 清洗并产出标准化 `result` artifact 供后续分析、作图与导出（无网络、无宿主机目录挂载，作业结束后立刻清理 `JOBS_ROOT`）；保存为轻量数据集（`file_datasets`）或克隆为新会话时会同步迁移 `raw/` 原件。
 - 被拒绝的查询会带原因写审计，并且从不建立连接或打开临时 SQLite 文件。行级范围错误同样在取连接前返回，审计的 `scope_reason` 记录具体错误码；成功查询若发生改写，`scope_reason = "SCOPED"`。
 - artifact 落盘完成后才写审计。审计失败不能删除或作废已经成功的结果。
 

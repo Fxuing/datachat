@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import type { Db } from "../client.js";
 import { conversationFiles, conversationFileTables } from "../schema.js";
 
@@ -25,6 +25,9 @@ export interface ConversationFileSummary {
   tableCount: number;
   rowCount: number;
   createdAt: number;
+  hasRawFile?: boolean;
+  complexity?: "standard" | "complex";
+  complexityReasons?: string[];
 }
 
 export interface ConversationFileTableSummary {
@@ -158,6 +161,25 @@ export function insertConversationFileTable(
       createdAt: input.createdAt ?? Date.now(),
     })
     .returning()
+    .get();
+}
+
+export function findConversationFile(
+  db: Db,
+  fileId: string,
+  conversationId: string,
+  userId: string,
+): ConversationFileRow | undefined {
+  return db
+    .select()
+    .from(conversationFiles)
+    .where(
+      and(
+        eq(conversationFiles.id, fileId),
+        eq(conversationFiles.conversationId, conversationId),
+        eq(conversationFiles.userId, userId),
+      ),
+    )
     .get();
 }
 

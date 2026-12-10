@@ -296,9 +296,16 @@ export function FileUploadPanel({
                         {formatFileBytes(file.size)}
                       </span>
                       {filePreview ? (
-                        <span className="shrink-0 rounded bg-surface px-1.5 py-0.5 text-[10px] text-muted">
-                          表头：第 {filePreview.headerRow} 行
-                        </span>
+                        <>
+                          <span className="shrink-0 rounded bg-surface px-1.5 py-0.5 text-[10px] text-muted">
+                            表头：第 {filePreview.headerRow} 行
+                          </span>
+                          {filePreview.complexity === "complex" ? (
+                            <span className="shrink-0 rounded bg-brandsoft px-1.5 py-0.5 text-[10px] font-medium text-brandtext">
+                              复杂报表
+                            </span>
+                          ) : null}
+                        </>
                       ) : null}
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
@@ -339,6 +346,15 @@ export function FileUploadPanel({
 
                   {filePreview ? (
                     <div className="space-y-2">
+                      {filePreview.complexity === "complex" ? (
+                        <div className="rounded-md border border-brand/25 bg-brandsoft/35 px-2.5 py-1.5 text-[11px] text-inksoft">
+                          <span className="font-medium text-brandtext">检测到复杂报表结构</span>
+                          {filePreview.complexityReasons && filePreview.complexityReasons.length > 0
+                            ? `（${filePreview.complexityReasons.join("、")}）`
+                            : ""}
+                          ：将保留原始文件供 Python 沙箱直接读取清洗与还原层级。
+                        </div>
+                      ) : null}
                       {filePreview.tables.map((table) => (
                         <FileTablePreview
                           key={table.tableName}

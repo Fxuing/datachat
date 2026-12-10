@@ -45,6 +45,7 @@ export async function buildAttachmentTurnContext(input: {
   conversationId: string;
   turnAttachmentIds?: readonly string[];
   modelSupportsVision: boolean;
+  canRunCodeAnalysis?: boolean;
 }): Promise<AttachmentTurnContext> {
   const allAttachments = listConversationAttachments(input.db, input.conversationId).filter(
     (att) => att.status === "ready",
@@ -177,6 +178,13 @@ export async function buildAttachmentTurnContext(input: {
     }
   }
 
+  if (allAttachments.some((att) => att.tables.length > 0)) {
+    lines.push(
+      input.canRunCodeAnalysis === true
+        ? "若需对文档内提取的结构化表格做进一步统计计算或校验，可将其 `attachmentId` + `tableId` 作为 `python_analyze` 的输入数据集，或结合 `db_query` 做交叉核对。"
+        : "若需核对文档内提取的结构化表格，可结合 `db_query` 做交叉核对。",
+    );
+  }
   lines.push(
     "大文档请使用 `list_attachments`、`search_attachment`、`read_attachment` 按需读取，并在回答中引用具体文件名或页码。",
   );

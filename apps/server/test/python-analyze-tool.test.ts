@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createDb, type DbHandle } from "../src/db/client.js";
 import { migrateDb } from "../src/db/migrate.js";
 import { createConversation } from "../src/db/repositories/conversations.js";
+import { insertConversationFile } from "../src/db/repositories/conversation-files.js";
 import { insertDatasource } from "../src/db/repositories/datasources.js";
 import { createDepartment, setUserDepartments } from "../src/db/repositories/departments.js";
 import { createRole, setUserRoles } from "../src/db/repositories/roles.js";
@@ -26,6 +27,7 @@ import {
 } from "../src/agent/tools/python-analyze.js";
 import { PoolRegistry } from "../src/agent/datasource/pool.js";
 import { ArtifactStore } from "../src/services/artifacts.js";
+import { writeConversationRawFile } from "../src/services/file-store.js";
 import { artifactRunVisible } from "../src/services/scope-access.js";
 import { testConfig } from "./helpers/config.js";
 
@@ -387,5 +389,101 @@ describe("python_analyze tool", () => {
     expect(parsed.warnings).toHaveLength(1);
     expect(parsed.warnings?.[0]).toContain("截断");
     expect(parsed.warnings?.[0]).toContain("db_query");
+  });
+
+  it("mounts raw conversation Excel files via fileId, records file:<id> in audit, and denies foreign or datasource sessions", async () => {
+    const fileConvId = createConversation(handle.db, {
+      userId,
+      sourceKind: "file",
+      datasourceId: null,
+    }).id;
+    const fileRunId = createRun(handle.db, { conversationId: fileConvId, userId }).id;
+    const fileId = randomUUID();
+    const rawBuf = Buffer.from("PK\x03\x04dummy-xlsx-bytes");
+    insertConversationFile(handle.db, {
+      id: fileId,
+      conversationId: fileConvId,
+      userId,
+      fileName: "帆软报表.xlsx",
+      fileType: "xlsx",
+      sizeBytes: rawBuf.length,
+      headerRow: 1,
+      tableCount: 1,
+      rowCount: 10,
+    });
+    await writeConversationRawFile({
+      dataDir: root,
+      conversationId: fileConvId,
+      fileId,
+      fileType: "xlsx",
+      buffer: rawBuf,
+      profile: {
+        fileName: "帆软报表.xlsx",
+        fileType: "xlsx",
+        complexity: "complex",
+        complexityReasons: ["存在多级/跨行跨列合并表头"],
+        sheetCount: 1,
+        hiddenSheetCount: 0,
+        sheets: [],
+      },
+    });
+
+    const runner = new FakeSandboxRunner();
+    const fileCtx: AgentToolContext = {
+      ...makeCtx(runner, true),
+      conversationId: fileConvId,
+      datasourceId: null,
+      sourceKind: "file",
+      runId: fileRunId,
+    };
+
+    const res = await execTool(fileCtx, "f-mount", {
+      title: "清洗帆软报表",
+      code: "print('cleaned')",
+      inputs: [{ alias: "raw", fileId }],
+    });
+    expect(res.isError).toBeUndefined();
+    expect(runner.calls[0]?.rawFiles).toEqual([
+      {
+        alias: "raw",
+        originalFileName: "帆软报表.xlsx",
+        fileType: "xlsx",
+        sizeBytes: rawBuf.length,
+        dataBase64: rawBuf.toString("base64"),
+      },
+    ]);
+    const audits = handle.db
+      .select()
+      .from(queryAudit)
+      .all()
+      .filter((r) => r.conversationId === fileConvId && r.action === "code_analysis_run");
+    expect(audits).toHaveLength(1);
+    expect(audits[0]!.detailJson).toContain(`file:${fileId}`);
+
+    // Datasource session cannot mount fileId
+    const dsRes = await execTool(makeCtx(runner, true), "f-ds", {
+      code: "print(1)",
+      inputs: [{ alias: "raw", fileId }],
+    });
+    expect(dsRes.isError).toBe(true);
+    expect(dsRes.details.code).toBe("FILE_NOT_FOUND");
+
+    // Foreign user cannot mount fileId
+    const foreignRes = await execTool(
+      { ...fileCtx, userId: otherUserId },
+      "f-other",
+      { code: "print(1)", inputs: [{ alias: "raw", fileId }] },
+    );
+    expect(foreignRes.isError).toBe(true);
+    expect(foreignRes.details.code).toBe("FORBIDDEN");
+
+    // Missing raw file on disk returns RAW_FILE_NOT_FOUND
+    fs.rmSync(path.join(root, "files", fileConvId, "raw"), { recursive: true, force: true });
+    const missingRes = await execTool(fileCtx, "f-missing", {
+      code: "print(1)",
+      inputs: [{ alias: "raw", fileId }],
+    });
+    expect(missingRes.isError).toBe(true);
+    expect(missingRes.details.code).toBe("RAW_FILE_NOT_FOUND");
   });
 });

@@ -29,6 +29,8 @@ export interface AgentToolContext {
   skillsDir: string;
   /** True when the active session model accepts image input blocks. */
   modelSupportsVision?: boolean;
+  /** True when `python_analyze` is enabled for this session. */
+  canRunCodeAnalysis?: boolean;
   /** Per-run department scope override (Open Platform endUser context). */
   scopeDepartmentOverride?: ScopeDepartmentOverride;
   /** Per-run tighter query limits override (Open Platform app policy). */

@@ -28,7 +28,7 @@ const excelSheetInputSchema = Type.Object({
     description: "工作表名称（最多 31 个字符，重名或非法字符会自动清理）",
   }),
   artifactId: Type.String({
-    description: "当前会话中 db_query 产出的 result 类型 artifactId",
+    description: "当前会话中 db_query 或 python_analyze 产出的 result 类型 artifactId",
   }),
 });
 

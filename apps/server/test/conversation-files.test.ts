@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import ExcelJS from "exceljs";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildApp } from "../src/app.js";
@@ -21,7 +22,11 @@ import { saveSettings } from "../src/services/app-settings.js";
 import { ArtifactStore } from "../src/services/artifacts.js";
 import { getOpsMetrics } from "../src/services/ops-metrics.js";
 import { createRetentionService } from "../src/services/ops-retention.js";
-import { resolveConversationSqlitePath } from "../src/services/file-store.js";
+import {
+  resolveConversationRawFilePath,
+  resolveConversationRawProfilePath,
+  resolveConversationSqlitePath,
+} from "../src/services/file-store.js";
 import { conversations, queryAudit, skills } from "../src/db/schema.js";
 import { testConfig } from "./helpers/config.js";
 
@@ -498,6 +503,115 @@ describe("file-analysis conversations API and tools", () => {
       const runResult = await retention.run(userId);
       expect(runResult.deletedConversations).toBe(1);
       expect(fs.existsSync(fileDir)).toBe(false);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("exposes workbook complexity on preview without disk writes and persists raw workbooks & profiles for db_schema and cleanup", async () => {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet("多级表头");
+    ws.addRow(["2026年报表"]);
+    ws.mergeCells("A1:C1");
+    ws.addRow(["部门", "Q1", null]);
+    ws.addRow([null, "收入", "利润"]);
+    ws.mergeCells("A2:A3");
+    ws.mergeCells("B2:C2");
+    ws.addRow(["华东", 100, 30]);
+    ws.addRow(["小计", 100, 30]);
+    const xlsxBuffer = Buffer.from(await wb.xlsx.writeBuffer());
+
+    const app = await makeApp();
+    try {
+      const previewReq = encodeMultipart([
+        { name: "files", filename: "complex.xlsx", content: xlsxBuffer },
+      ]);
+      const previewRes = await app.inject({
+        method: "POST",
+        url: "/api/files/preview",
+        cookies: { dc_session: cookie },
+        headers: previewReq.headers,
+        payload: previewReq.payload,
+      });
+      expect(previewRes.statusCode).toBe(200);
+      const previewJson = previewRes.json();
+      expect(previewJson.files[0].complexity).toBe("complex");
+      expect(previewJson.files[0].complexityReasons.length).toBeGreaterThan(0);
+      expect(fs.existsSync(path.join(root, "files"))).toBe(false);
+
+      const createReq = encodeMultipart([
+        { name: "files", filename: "complex.xlsx", content: xlsxBuffer },
+      ]);
+      const createRes = await app.inject({
+        method: "POST",
+        url: "/api/conversations/file",
+        cookies: { dc_session: cookie },
+        headers: createReq.headers,
+        payload: createReq.payload,
+      });
+      expect(createRes.statusCode).toBe(201);
+      const created = createRes.json();
+      const conversationId = created.conversation.id as string;
+      const fileId = created.files[0].id as string;
+      expect(created.files[0]).toMatchObject({
+        hasRawFile: true,
+        complexity: "complex",
+      });
+
+      const rawPath = resolveConversationRawFilePath(root, conversationId, fileId, "xlsx");
+      const profilePath = resolveConversationRawProfilePath(root, conversationId, fileId);
+      expect(fs.existsSync(rawPath)).toBe(true);
+      expect(fs.existsSync(profilePath)).toBe(true);
+
+      // Detail & files endpoints both report enriched complexity metadata.
+      const detailRes = await app.inject({
+        method: "GET",
+        url: `/api/conversations/${conversationId}`,
+        cookies: { dc_session: cookie },
+      });
+      expect(detailRes.statusCode).toBe(200);
+      expect(detailRes.json().files[0]).toMatchObject({
+        id: fileId,
+        hasRawFile: true,
+        complexity: "complex",
+      });
+
+      // db_schema surfaces rawFiles + rawFileHint.
+      const ctx: AgentToolContext = {
+        db,
+        config: { ...cfg(), codeAnalysisEnabled: true, skillSandboxUrl: "http://127.0.0.1:8090" },
+        pools: unusedPools,
+        artifacts,
+        userId,
+        conversationId,
+        datasourceId: null,
+        sourceKind: "file",
+        runId: createRun(db, { conversationId, userId }).id,
+        skillsDir: path.join(root, "skills", conversationId),
+      };
+      const tools = buildAgentTools(ctx);
+      expect(tools.some((t) => t.name === "inspect_excel")).toBe(true);
+      const dbSchema = tools.find((t) => t.name === "db_schema")!;
+      const schemaRes = await dbSchema.execute("s1", {} as never, undefined, undefined, ctx as never);
+      const schemaBody = JSON.parse((schemaRes.content[0] as { text: string }).text);
+      expect(schemaBody.rawFiles).toEqual([
+        expect.objectContaining({
+          fileId,
+          fileName: "complex.xlsx",
+          hasRawFile: true,
+          complexity: "complex",
+        }),
+      ]);
+      expect(schemaBody.rawFileHint).toContain("inspect_excel");
+
+      // Deleting conversation deletes raw directory too.
+      const delRes = await app.inject({
+        method: "DELETE",
+        url: `/api/conversations/${conversationId}`,
+        cookies: { dc_session: cookie },
+      });
+      expect(delRes.statusCode).toBe(204);
+      expect(fs.existsSync(rawPath)).toBe(false);
     } finally {
       await app.close();
     }

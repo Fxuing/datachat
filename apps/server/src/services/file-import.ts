@@ -1,10 +1,15 @@
 import path from "node:path";
 import ExcelJS from "exceljs";
+import JSZip from "jszip";
 import type {
   FileColumnFormatHint,
   FileColumnType,
   FileTableColumn,
 } from "../db/repositories/conversation-files.js";
+import {
+  evaluateWorkbookFormulas,
+  type EvaluatedFormulaCell,
+} from "./excel-formula.js";
 
 export const FILE_MAX_SIZE_BYTES = 20 * 1024 * 1024;
 export const FILE_MAX_FILES_PER_UPLOAD = 5;
@@ -60,6 +65,39 @@ export interface ParsedTable {
   rows: Array<Array<string | number | null>>;
 }
 
+export type WorkbookComplexity = "standard" | "complex";
+
+export interface SheetStructureProfile {
+  sheetName: string;
+  state: "visible" | "hidden" | "veryHidden";
+  rowCount: number;
+  colCount: number;
+  mergedRangeCount: number;
+  mergedRanges: string[];
+  headerRegionMergeCount: number;
+  multiRowHeaderLikely: boolean;
+  horizontalDataMergeCount: number;
+  multiBlockLikely: boolean;
+  subtotalRows: number[];
+  subtotalRowCount: number;
+  formulaCount: number;
+  uncachedFormulaCount: number;
+  formulaErrorCount: number;
+  topRows: Array<{ rowNumber: number; cells: Array<string | number | null> }>;
+  complexity: WorkbookComplexity;
+  complexityReasons: string[];
+}
+
+export interface WorkbookStructureProfile {
+  fileName: string;
+  fileType: "xlsx" | "csv";
+  complexity: WorkbookComplexity;
+  complexityReasons: string[];
+  sheetCount: number;
+  hiddenSheetCount: number;
+  sheets: SheetStructureProfile[];
+}
+
 export interface ParsedFileResult {
   fileName: string;
   fileType: "xlsx" | "csv";
@@ -69,6 +107,7 @@ export interface ParsedFileResult {
   tableCount: number;
   rowCount: number;
   tables: ParsedTable[];
+  profile: WorkbookStructureProfile;
 }
 
 export interface ParseUploadedFilesOptions {
@@ -86,13 +125,26 @@ export interface ParseUploadedFilesResult {
 
 type RawCellValue = string | number | boolean | Date | null;
 
+interface ExcelExtractCounters {
+  formulaErrors: number;
+  formulaCount: number;
+  evaluatedFormulas: number;
+  uncachedFormulas: number;
+}
+
 interface RawSheetGrid {
   sheetName: string | null;
+  state: "visible" | "hidden" | "veryHidden";
+  colCount: number;
   /** 0-based rows including blank rows up to the last non-empty row. */
   rows: RawCellValue[][];
   /** Tracks distinct master addresses in early rows so horizontal merged title banners count as 1 value. */
   distinctBannerCounts: number[];
+  mergedRanges: string[];
   hasMergedDataCells: boolean;
+  formulaCount: number;
+  evaluatedFormulaCount: number;
+  uncachedFormulaCount: number;
   formulaErrorCount: number;
 }
 
@@ -245,7 +297,8 @@ function extractRichText(value: unknown): string {
 
 function extractExcelCellValue(
   rawValue: ExcelJS.CellValue,
-  counters: { formulaErrors: number },
+  counters: ExcelExtractCounters,
+  evaluatedLookup?: EvaluatedFormulaCell,
 ): RawCellValue {
   if (rawValue === null || rawValue === undefined) return null;
   if (
@@ -267,8 +320,21 @@ function extractExcelCellValue(
     return null;
   }
   if ("result" in obj || "formula" in obj || "sharedFormula" in obj) {
+    const hasFormula = "formula" in obj || "sharedFormula" in obj;
+    if (hasFormula) counters.formulaCount += 1;
     const result = obj.result as ExcelJS.CellValue | undefined;
-    if (result === undefined) return null;
+    if (result === undefined) {
+      if (evaluatedLookup) {
+        if (evaluatedLookup.isError) {
+          counters.formulaErrors += 1;
+          return null;
+        }
+        if (hasFormula) counters.evaluatedFormulas += 1;
+        return evaluatedLookup.value;
+      }
+      if (hasFormula) counters.uncachedFormulas += 1;
+      return null;
+    }
     return extractExcelCellValue(result, counters);
   }
   if ("text" in obj || "hyperlink" in obj) {
@@ -279,11 +345,172 @@ function extractExcelCellValue(
   return String(rawValue);
 }
 
-async function parseXlsxGrids(buffer: Buffer, fileName: string): Promise<RawSheetGrid[]> {
-  const workbook = new ExcelJS.Workbook();
+function colLettersToNumber(letters: string): number {
+  let num = 0;
+  const upper = letters.toUpperCase();
+  for (let i = 0; i < upper.length; i += 1) {
+    num = num * 26 + (upper.charCodeAt(i) - 64);
+  }
+  return num;
+}
+
+export function parseA1Range(
+  range: string,
+): { r1: number; c1: number; r2: number; c2: number } | null {
+  const match = range.trim().match(/^([A-Za-z]+)(\d+):([A-Za-z]+)(\d+)$/);
+  if (!match) return null;
+  const cA = colLettersToNumber(match[1]!);
+  const rA = Number(match[2]);
+  const cB = colLettersToNumber(match[3]!);
+  const rB = Number(match[4]);
+  if (!Number.isFinite(rA) || !Number.isFinite(rB) || cA <= 0 || cB <= 0 || rA <= 0 || rB <= 0) {
+    return null;
+  }
+  return {
+    r1: Math.min(rA, rB),
+    c1: Math.min(cA, cB),
+    r2: Math.max(rA, rB),
+    c2: Math.max(cA, cB),
+  };
+}
+
+function worksheetMerges(worksheet: ExcelJS.Worksheet): string[] {
+  const raw = (worksheet.model as { merges?: unknown } | undefined)?.merges;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((item): item is string => typeof item === "string" && item.includes(":"));
+}
+
+function normalizePreviewGridValue(value: RawCellValue): string | number | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (typeof value === "boolean") return value ? "true" : "false";
+  if (value instanceof Date) return formatUtcDate(value);
+  const text = String(value).trim();
+  if (!text) return null;
+  return text.length > 80 ? `${text.slice(0, 79)}…` : text;
+}
+
+function extractTopRows(
+  rows: RawCellValue[][],
+  maxRows = 15,
+  maxCols = 20,
+): Array<{ rowNumber: number; cells: Array<string | number | null> }> {
+  const out: Array<{ rowNumber: number; cells: Array<string | number | null> }> = [];
+  const limit = Math.min(rows.length, maxRows);
+  for (let i = 0; i < limit; i += 1) {
+    const row = rows[i] ?? [];
+    if (isRowBlank(row)) continue;
+    const cells = row.slice(0, maxCols).map((cell) => normalizePreviewGridValue(cell));
+    out.push({ rowNumber: i + 1, cells });
+  }
+  return out;
+}
+
+interface ParsedXlsxResult {
+  grids: RawSheetGrid[];
+  hiddenSheets: SheetStructureProfile[];
+  totalSheets: number;
+}
+
+const SANITIZE_MAX_ZIP_ENTRIES = 2_000;
+const AUX_XLSX_PART_RE =
+  /^xl\/(?:drawings|charts|chartsheets|media|comments|tables|pivotTables|pivotCache|slicers|timelines|ctrlProps|activeX|customXml|externalLinks)\//i;
+const ROOT_COMMENT_PART_RE = /^xl\/comments\d*\.xml$/i;
+const WORKSHEET_XML_RE = /^xl\/worksheets\/[^/]+\.xml$/i;
+const WORKSHEET_RELS_RE = /^xl\/worksheets\/_rels\/[^/]+\.xml\.rels$/i;
+const WORKSHEET_STRIP_TAG_RE =
+  /<(?:[a-zA-Z0-9_]+:)?(?:drawing|legacyDrawing|legacyDrawingHF|picture|tableParts|controls)\b/i;
+const WORKSHEET_REL_AUX_TYPE_RE =
+  /<Relationship\b[^>]*\bType=["'][^"']*\/(?:drawing|vmlDrawing|comments|chart|image|table|pivotTable|ctrlProp|control|slicer|timeline)["'][^>]*?(?:\/>|>[\s\S]*?<\/Relationship>)/gi;
+
+function stripWorksheetAuxiliaryTags(xml: string): string {
+  return xml
+    .replace(/<(?:[a-zA-Z0-9_]+:)?drawing\b[^>]*\/>/gi, "")
+    .replace(/<(?:[a-zA-Z0-9_]+:)?drawing\b[^>]*>[\s\S]*?<\/(?:[a-zA-Z0-9_]+:)?drawing>/gi, "")
+    .replace(/<(?:[a-zA-Z0-9_]+:)?legacyDrawing\b[^>]*\/>/gi, "")
+    .replace(
+      /<(?:[a-zA-Z0-9_]+:)?legacyDrawing\b[^>]*>[\s\S]*?<\/(?:[a-zA-Z0-9_]+:)?legacyDrawing>/gi,
+      "",
+    )
+    .replace(/<(?:[a-zA-Z0-9_]+:)?legacyDrawingHF\b[^>]*\/>/gi, "")
+    .replace(
+      /<(?:[a-zA-Z0-9_]+:)?legacyDrawingHF\b[^>]*>[\s\S]*?<\/(?:[a-zA-Z0-9_]+:)?legacyDrawingHF>/gi,
+      "",
+    )
+    .replace(/<(?:[a-zA-Z0-9_]+:)?picture\b[^>]*\/>/gi, "")
+    .replace(/<(?:[a-zA-Z0-9_]+:)?picture\b[^>]*>[\s\S]*?<\/(?:[a-zA-Z0-9_]+:)?picture>/gi, "")
+    .replace(/<(?:[a-zA-Z0-9_]+:)?tableParts\b[^>]*\/>/gi, "")
+    .replace(
+      /<(?:[a-zA-Z0-9_]+:)?tableParts\b[^>]*>[\s\S]*?<\/(?:[a-zA-Z0-9_]+:)?tableParts>/gi,
+      "",
+    )
+    .replace(/<(?:[a-zA-Z0-9_]+:)?controls\b[^>]*\/>/gi, "")
+    .replace(/<(?:[a-zA-Z0-9_]+:)?controls\b[^>]*>[\s\S]*?<\/(?:[a-zA-Z0-9_]+:)?controls>/gi, "");
+}
+
+/**
+ * Strip non-data visual/metadata layers (drawings, charts, VML comments, Excel table parts,
+ * pivot/control XML) from an in-memory copy of an .xlsx zip so ExcelJS 4.4 can load files
+ * created by openpyxl / FineReport / Excel without crashing on `reading 'anchors'` or `'name'`.
+ */
+async function sanitizeXlsxBufferForExcelJs(buffer: Buffer): Promise<Buffer> {
+  const zip = await JSZip.loadAsync(buffer);
+  const entryNames = Object.keys(zip.files);
+  if (entryNames.length > SANITIZE_MAX_ZIP_ENTRIES) {
+    throw new Error(`ZIP archive contains too many entries (${entryNames.length})`);
+  }
+
+  for (const entryName of entryNames) {
+    if (AUX_XLSX_PART_RE.test(entryName) || ROOT_COMMENT_PART_RE.test(entryName)) {
+      zip.remove(entryName);
+    }
+  }
+
+  for (const entryName of Object.keys(zip.files)) {
+    const entry = zip.files[entryName];
+    if (!entry || entry.dir) continue;
+    if (WORKSHEET_XML_RE.test(entryName)) {
+      const xml = await entry.async("string");
+      if (WORKSHEET_STRIP_TAG_RE.test(xml)) {
+        zip.file(entryName, stripWorksheetAuxiliaryTags(xml));
+      }
+      continue;
+    }
+    if (WORKSHEET_RELS_RE.test(entryName)) {
+      const rels = await entry.async("string");
+      const cleaned = rels.replace(WORKSHEET_REL_AUX_TYPE_RE, "");
+      if (cleaned !== rels) {
+        zip.file(entryName, cleaned);
+      }
+    }
+  }
+
+  return zip.generateAsync({ type: "nodebuffer" });
+}
+
+export async function loadXlsxWorkbook(
+  buffer: Buffer,
+): Promise<{ workbook: ExcelJS.Workbook; sanitized: boolean }> {
+  const primaryWorkbook = new ExcelJS.Workbook();
   try {
-    const arrayBuffer = Uint8Array.from(buffer).buffer;
-    await workbook.xlsx.load(arrayBuffer);
+    await primaryWorkbook.xlsx.load(Uint8Array.from(buffer).buffer);
+    return { workbook: primaryWorkbook, sanitized: false };
+  } catch (primaryError) {
+    try {
+      const sanitizedBuffer = await sanitizeXlsxBufferForExcelJs(buffer);
+      const fallbackWorkbook = new ExcelJS.Workbook();
+      await fallbackWorkbook.xlsx.load(Uint8Array.from(sanitizedBuffer).buffer);
+      return { workbook: fallbackWorkbook, sanitized: true };
+    } catch {
+      throw primaryError;
+    }
+  }
+}
+
+async function parseXlsxGrids(buffer: Buffer, fileName: string): Promise<ParsedXlsxResult> {
+  let workbook: ExcelJS.Workbook;
+  try {
+    ({ workbook } = await loadXlsxWorkbook(buffer));
   } catch (error) {
     throw new FileImportError(
       "PARSE_ERROR",
@@ -292,14 +519,77 @@ async function parseXlsxGrids(buffer: Buffer, fileName: string): Promise<RawShee
     );
   }
 
+  const formulaEval = evaluateWorkbookFormulas(workbook);
   const grids: RawSheetGrid[] = [];
+  const hiddenSheets: SheetStructureProfile[] = [];
+  const totalSheets = workbook.worksheets.length;
+
   for (const worksheet of workbook.worksheets) {
-    if (worksheet.state === "hidden" || worksheet.state === "veryHidden") continue;
+    const state: "visible" | "hidden" | "veryHidden" =
+      worksheet.state === "hidden" || worksheet.state === "veryHidden"
+        ? worksheet.state
+        : "visible";
     const rowCount = worksheet.rowCount;
     const colCount = worksheet.columnCount;
+    const mergedRanges = worksheetMerges(worksheet);
+
+    if (state !== "visible") {
+      const hiddenCounters: ExcelExtractCounters = {
+        formulaErrors: 0,
+        formulaCount: 0,
+        evaluatedFormulas: 0,
+        uncachedFormulas: 0,
+      };
+      const sampleRows: RawCellValue[][] = [];
+      const scanRows = Math.min(rowCount, 15);
+      const scanCols = Math.min(colCount, 20);
+      for (let r = 1; r <= scanRows; r += 1) {
+        const wsRow = worksheet.getRow(r);
+        const vals: RawCellValue[] = [];
+        for (let c = 1; c <= scanCols; c += 1) {
+          const cell = wsRow.getCell(c);
+          const targetCell =
+            cell.isMerged && cell.master && cell.address !== cell.master.address
+              ? cell.master
+              : cell;
+          const evaluatedLookup = formulaEval.cells.get(
+            `${worksheet.name}!${targetCell.row},${targetCell.col}`,
+          );
+          vals.push(extractExcelCellValue(targetCell.value, hiddenCounters, evaluatedLookup));
+        }
+        sampleRows.push(vals);
+      }
+      hiddenSheets.push({
+        sheetName: worksheet.name,
+        state,
+        rowCount,
+        colCount,
+        mergedRangeCount: mergedRanges.length,
+        mergedRanges: mergedRanges.slice(0, 60),
+        headerRegionMergeCount: 0,
+        multiRowHeaderLikely: false,
+        horizontalDataMergeCount: 0,
+        multiBlockLikely: false,
+        subtotalRows: [],
+        subtotalRowCount: 0,
+        formulaCount: hiddenCounters.formulaCount,
+        uncachedFormulaCount: hiddenCounters.uncachedFormulas,
+        formulaErrorCount: hiddenCounters.formulaErrors,
+        topRows: extractTopRows(sampleRows),
+        complexity: "standard",
+        complexityReasons: [],
+      });
+      continue;
+    }
+
     if (rowCount <= 0 || colCount <= 0) continue;
 
-    const counters = { formulaErrors: 0 };
+    const counters: ExcelExtractCounters = {
+      formulaErrors: 0,
+      formulaCount: 0,
+      evaluatedFormulas: 0,
+      uncachedFormulas: 0,
+    };
     const rows: RawCellValue[][] = [];
     const distinctBannerCounts: number[] = [];
     let hasMergedDataCells = false;
@@ -315,7 +605,10 @@ async function parseXlsxGrids(buffer: Buffer, fileName: string): Promise<RawShee
         const cell = wsRow.getCell(c);
         const isSlaveMerge = Boolean(cell.isMerged && cell.master && cell.address !== cell.master.address);
         const targetCell = isSlaveMerge ? cell.master : cell;
-        const val = extractExcelCellValue(targetCell.value, counters);
+        const evaluatedLookup = formulaEval.cells.get(
+          `${worksheet.name}!${targetCell.row},${targetCell.col}`,
+        );
+        const val = extractExcelCellValue(targetCell.value, counters, evaluatedLookup);
         const normalized = typeof val === "string" && val.trim() === "" ? null : val;
         rowValues[c - 1] = normalized;
         if (normalized !== null) {
@@ -341,14 +634,20 @@ async function parseXlsxGrids(buffer: Buffer, fileName: string): Promise<RawShee
     if (lastNonEmptyRowIndex < 0) continue;
     grids.push({
       sheetName: worksheet.name,
+      state,
+      colCount,
       rows: rows.slice(0, lastNonEmptyRowIndex + 1),
       distinctBannerCounts: distinctBannerCounts.slice(0, lastNonEmptyRowIndex + 1),
+      mergedRanges,
       hasMergedDataCells,
+      formulaCount: counters.formulaCount,
+      evaluatedFormulaCount: counters.evaluatedFormulas,
+      uncachedFormulaCount: counters.uncachedFormulas,
       formulaErrorCount: counters.formulaErrors,
     });
   }
 
-  return grids;
+  return { grids, hiddenSheets, totalSheets };
 }
 
 function normalizeTextCell(value: RawCellValue): string {
@@ -730,13 +1029,168 @@ function truncatePreviewCell(value: string | number | null): string | number | n
   return `${value.slice(0, MAX_PREVIEW_CELL_LENGTH - 1)}…`;
 }
 
+const SUBTOTAL_LABEL_RE =
+  /^(?:小计|合计|总计|汇总|总汇总|本页小计|累计|subtotal|grand\s*total|total)(?:[:：\s（(].*)?$/i;
+const FOOTER_NOTE_RE = /^(?:注|说明|备注|制表人?|导出时间|统计口径|数据来源)[:：]/;
+
+function analyzeSheetStructure(input: {
+  grid: RawSheetGrid;
+  headerRow: number;
+  effectiveCols: number;
+}): SheetStructureProfile {
+  const { grid, headerRow, effectiveCols } = input;
+  const parsedMerges = grid.mergedRanges
+    .map((range) => ({ range, box: parseA1Range(range) }))
+    .filter(
+      (
+        entry,
+      ): entry is { range: string; box: { r1: number; c1: number; r2: number; c2: number } } =>
+        entry.box !== null,
+    );
+
+  const isSingleTopBanner = (box: { r1: number; c1: number; r2: number; c2: number }): boolean =>
+    box.r1 === box.r2 &&
+    box.r1 < headerRow &&
+    box.c1 === 1 &&
+    box.c2 >= Math.max(2, effectiveCols - 1);
+
+  const headerScanTop = Math.min(10, headerRow + 2);
+  let headerRegionMergeCount = 0;
+  let multiRowHeaderLikely = false;
+  let horizontalDataMergeCount = 0;
+  const rowHorizontalMerges = new Map<number, number>();
+
+  for (const { box } of parsedMerges) {
+    if (box.r1 <= headerRow + 2) {
+      headerRegionMergeCount += 1;
+    }
+    // Vertical merge spanning across header rows indicates multi-level composite headers.
+    if (box.r1 <= headerRow && box.r2 > box.r1 && box.r2 <= headerRow + 3) {
+      multiRowHeaderLikely = true;
+    }
+    if (box.r1 <= headerScanTop && box.c2 > box.c1) {
+      rowHorizontalMerges.set(box.r1, (rowHorizontalMerges.get(box.r1) ?? 0) + 1);
+      if (!isSingleTopBanner(box)) {
+        multiRowHeaderLikely = true;
+      }
+    }
+    if (box.r1 > headerRow && box.c2 > box.c1) {
+      horizontalDataMergeCount += 1;
+    }
+  }
+  for (const count of rowHorizontalMerges.values()) {
+    if (count >= 2) {
+      multiRowHeaderLikely = true;
+      break;
+    }
+  }
+
+  const subtotalRows: number[] = [];
+  let subtotalRowCount = 0;
+  let sawDataRow = false;
+  let sawBlankAfterData = false;
+  let multiBlockLikely = false;
+
+  for (let r = headerRow; r < grid.rows.length; r += 1) {
+    const row = grid.rows[r] ?? [];
+    if (isRowBlank(row)) {
+      if (sawDataRow) sawBlankAfterData = true;
+      continue;
+    }
+
+    if (sawBlankAfterData && !multiBlockLikely) {
+      const nonEmptyTexts = row.map((cell) => normalizeTextCell(cell)).filter(Boolean);
+      const numericCount = row.filter(
+        (cell) =>
+          cell !== null &&
+          (typeof cell === "number" || tryParseNumericString(normalizeTextCell(cell)) !== null),
+      ).length;
+      if (
+        (nonEmptyTexts.length >= 2 && numericCount === 0) ||
+        (nonEmptyTexts.length >= 1 && numericCount === 0 && FOOTER_NOTE_RE.test(nonEmptyTexts[0]!))
+      ) {
+        multiBlockLikely = true;
+      }
+    }
+    sawDataRow = true;
+
+    const firstCells = row
+      .map((cell) => normalizeTextCell(cell))
+      .filter(Boolean)
+      .slice(0, 3);
+    if (firstCells.some((text) => SUBTOTAL_LABEL_RE.test(text))) {
+      subtotalRowCount += 1;
+      if (subtotalRows.length < 10) {
+        subtotalRows.push(r + 1);
+      }
+    }
+  }
+
+  const reasons: string[] = [];
+  if (multiRowHeaderLikely) {
+    reasons.push("存在多级/跨行跨列合并表头");
+  }
+  if (horizontalDataMergeCount > 0) {
+    reasons.push(`数据区包含 ${horizontalDataMergeCount} 处横向合并单元格`);
+  }
+  if (subtotalRowCount > 0) {
+    const sampleRowLabel = subtotalRows.slice(0, 3).map((n) => `第 ${n} 行`).join("、");
+    reasons.push(`检测到 ${subtotalRowCount} 行疑似小计/合计行（如${sampleRowLabel}）`);
+  }
+  if (multiBlockLikely) {
+    reasons.push("疑似包含多区域/多子表或表尾说明块");
+  }
+  if (grid.uncachedFormulaCount > 0) {
+    reasons.push(`检测到 ${grid.uncachedFormulaCount} 个未缓存结果的公式单元格`);
+  }
+  if (grid.mergedRanges.length >= 10 && !multiRowHeaderLikely && horizontalDataMergeCount === 0) {
+    reasons.push(`工作表包含较多合并单元格（${grid.mergedRanges.length} 处）`);
+  }
+
+  const complexity: WorkbookComplexity =
+    multiRowHeaderLikely ||
+    horizontalDataMergeCount > 0 ||
+    subtotalRowCount > 0 ||
+    multiBlockLikely ||
+    grid.uncachedFormulaCount > 0 ||
+    grid.mergedRanges.length >= 10
+      ? "complex"
+      : "standard";
+
+  return {
+    sheetName: grid.sheetName ?? "CSV",
+    state: grid.state,
+    rowCount: grid.rows.length,
+    colCount: Math.max(grid.colCount, effectiveCols),
+    mergedRangeCount: grid.mergedRanges.length,
+    mergedRanges: grid.mergedRanges.slice(0, 60),
+    headerRegionMergeCount,
+    multiRowHeaderLikely,
+    horizontalDataMergeCount,
+    multiBlockLikely,
+    subtotalRows,
+    subtotalRowCount,
+    formulaCount: grid.formulaCount,
+    uncachedFormulaCount: grid.uncachedFormulaCount,
+    formulaErrorCount: grid.formulaErrorCount,
+    topRows: extractTopRows(grid.rows),
+    complexity,
+    complexityReasons: reasons,
+  };
+}
+
 function buildTableFromGrid(input: {
   grid: RawSheetGrid;
   fileStem: string;
   multiSheet: boolean;
   requestedHeaderRow?: number;
   usedTableNames: Set<string>;
-}): { table: ParsedTable; headerRow: number; detectedHeaderRow: number } {
+}): {
+  table: ParsedTable;
+  headerRow: number;
+  detectedHeaderRow: number;
+  sheetProfile: SheetStructureProfile;
+} {
   const { grid, fileStem, multiSheet, requestedHeaderRow, usedTableNames } = input;
   const detectedIndex = detectHeaderRowIndex(grid);
   const detectedHeaderRow = detectedIndex + 1;
@@ -763,47 +1217,56 @@ function buildTableFromGrid(input: {
   const headerRawRow = grid.rows[headerIndex] ?? [];
   const dataRawRows = grid.rows.slice(headerIndex + 1).filter((row) => !isRowBlank(row));
 
-  // Determine the effective column width across header + data rows, ignoring trailing blank columns.
-  let rawWidth = headerRawRow.length;
+  // Determine the effective column span across header + data rows, ignoring leading and trailing blank columns.
+  let endCol = headerRawRow.length;
   for (const row of dataRawRows) {
-    rawWidth = Math.max(rawWidth, row.length);
+    endCol = Math.max(endCol, row.length);
   }
-  while (rawWidth > 0) {
-    const colIdx = rawWidth - 1;
+  const isColumnBlank = (colIdx: number): boolean => {
     const headerText = normalizeTextCell(headerRawRow[colIdx] ?? null);
-    const hasData = dataRawRows.some((row) => normalizeTextCell(row[colIdx] ?? null) !== "");
-    if (headerText !== "" || hasData) break;
-    rawWidth -= 1;
+    if (headerText !== "") return false;
+    return !dataRawRows.some((row) => normalizeTextCell(row[colIdx] ?? null) !== "");
+  };
+  while (endCol > 0 && isColumnBlank(endCol - 1)) {
+    endCol -= 1;
   }
+  let startCol = 0;
+  while (startCol < endCol && isColumnBlank(startCol)) {
+    startCol += 1;
+  }
+  const effectiveWidth = endCol - startCol;
 
-  if (rawWidth === 0) {
+  if (effectiveWidth <= 0) {
     throw new FileImportError(
       "EMPTY_FILE",
       grid.sheetName ? `工作表「${grid.sheetName}」没有可用列` : "文件没有可用列",
       400,
     );
   }
-  if (rawWidth > FILE_MAX_COLUMNS_PER_TABLE) {
+  if (effectiveWidth > FILE_MAX_COLUMNS_PER_TABLE) {
     throw new FileImportError(
       "TOO_MANY_COLUMNS",
-      `单表最多支持 ${FILE_MAX_COLUMNS_PER_TABLE} 列，当前共有 ${rawWidth} 列`,
+      `单表最多支持 ${FILE_MAX_COLUMNS_PER_TABLE} 列，当前共有 ${effectiveWidth} 列`,
       400,
     );
   }
 
   const usedColNames = new Set<string>();
-  const columnMetaBase: Array<{ name: string; originalName: string }> = [];
+  const columnMetaBase: Array<{ colIndex: number; name: string; originalName: string }> = [];
   let renamedHeaders = 0;
-  for (let c = 0; c < rawWidth; c += 1) {
+  for (let c = startCol; c < endCol; c += 1) {
+    const effectiveColNumber = c - startCol + 1;
     const rawText = normalizeTextCell(headerRawRow[c] ?? null);
-    const originalName = rawText || `col_${c + 1}`;
-    const desired = rawText ? sanitizeIdentifier(rawText, "c", c + 1) : `col_${c + 1}`;
+    const originalName = rawText || `col_${effectiveColNumber}`;
+    const desired = rawText
+      ? sanitizeIdentifier(rawText, "c", effectiveColNumber)
+      : `col_${effectiveColNumber}`;
     const uniqueName = allocateUniqueName(desired, usedColNames, "c");
     if (uniqueName !== originalName) renamedHeaders += 1;
-    columnMetaBase.push({ name: uniqueName, originalName });
+    columnMetaBase.push({ colIndex: c, name: uniqueName, originalName });
   }
 
-  const analyses = columnMetaBase.map((_, c) => analyzeColumn(dataRawRows, c));
+  const analyses = columnMetaBase.map((meta) => analyzeColumn(dataRawRows, meta.colIndex));
   const columns: FileTableColumn[] = columnMetaBase.map((meta, c) => {
     const analysis = analyses[c]!;
     return {
@@ -818,8 +1281,8 @@ function buildTableFromGrid(input: {
 
   const rows: Array<Array<string | number | null>> = [];
   for (let r = 0; r < dataRawRows.length; r += 1) {
-    const row = new Array<string | number | null>(rawWidth);
-    for (let c = 0; c < rawWidth; c += 1) {
+    const row = new Array<string | number | null>(effectiveWidth);
+    for (let c = 0; c < effectiveWidth; c += 1) {
       row[c] = analyses[c]!.normalizedValues[r] ?? null;
     }
     rows.push(row);
@@ -829,6 +1292,12 @@ function buildTableFromGrid(input: {
     .slice(0, FILE_SAMPLE_ROWS)
     .map((row) => row.map((cell) => truncatePreviewCell(cell)));
 
+  const sheetProfile = analyzeSheetStructure({
+    grid,
+    headerRow: headerIndex + 1,
+    effectiveCols: effectiveWidth,
+  });
+
   const warnings: string[] = [];
   if (headerIndex > 0 && !(requestedHeaderRow && requestedHeaderRow > 0)) {
     warnings.push(`自动跳过前 ${headerIndex} 行标题/空行，将第 ${headerIndex + 1} 行识别为表头`);
@@ -836,11 +1305,24 @@ function buildTableFromGrid(input: {
   if (grid.hasMergedDataCells) {
     warnings.push("检测到合并单元格，已按主单元格值填充");
   }
+  if (grid.evaluatedFormulaCount > 0) {
+    warnings.push(`已自动重算 ${grid.evaluatedFormulaCount} 个未缓存结果的公式单元格`);
+  }
+  if (grid.uncachedFormulaCount > 0) {
+    warnings.push(
+      `检测到 ${grid.uncachedFormulaCount} 个未缓存结果的公式单元格，SQLite 中为空值，可通过 Python 读取原始公式`,
+    );
+  }
   if (grid.formulaErrorCount > 0) {
     warnings.push(`检测到 ${grid.formulaErrorCount} 个公式错误单元格，已按空值处理`);
   }
   if (renamedHeaders > 0) {
     warnings.push(`部分列名已自动规范化或去重（共 ${renamedHeaders} 列）`);
+  }
+  if (sheetProfile.complexity === "complex") {
+    warnings.push(
+      `检测到复杂报表结构（${sheetProfile.complexityReasons.join("、")}），已保留原件支持 Python 沙箱直读清洗分析`,
+    );
   }
 
   let desiredTableName = fileStem;
@@ -870,6 +1352,7 @@ function buildTableFromGrid(input: {
     },
     headerRow: headerIndex + 1,
     detectedHeaderRow,
+    sheetProfile,
   };
 }
 
@@ -914,6 +1397,8 @@ export async function parseUploadedFiles(
     }
 
     let grids: RawSheetGrid[];
+    let hiddenSheets: SheetStructureProfile[] = [];
+    let totalSheets = 1;
     if (fileType === "csv") {
       const text = decodeCsvBuffer(input.buffer);
       const rows = parseCsvText(text);
@@ -923,6 +1408,8 @@ export async function parseUploadedFiles(
           : [
               {
                 sheetName: null,
+                state: "visible",
+                colCount: rows.reduce((max, r) => Math.max(max, r.length), 0),
                 rows,
                 distinctBannerCounts: rows.map(
                   (r) =>
@@ -930,12 +1417,19 @@ export async function parseUploadedFiles(
                       r.map((cell) => normalizeTextCell(cell)).filter((v) => v.length > 0),
                     ).size,
                 ),
+                mergedRanges: [],
                 hasMergedDataCells: false,
+                formulaCount: 0,
+                evaluatedFormulaCount: 0,
+                uncachedFormulaCount: 0,
                 formulaErrorCount: 0,
               },
             ];
     } else {
-      grids = await parseXlsxGrids(input.buffer, fileName);
+      const xlsx = await parseXlsxGrids(input.buffer, fileName);
+      grids = xlsx.grids;
+      hiddenSheets = xlsx.hiddenSheets;
+      totalSheets = xlsx.totalSheets;
     }
 
     if (grids.length === 0) {
@@ -945,6 +1439,7 @@ export async function parseUploadedFiles(
     const fileStem = path.basename(fileName, fileExtension(fileName));
     const multiSheet = grids.length > 1;
     const fileTables: ParsedTable[] = [];
+    const sheetProfiles: SheetStructureProfile[] = [];
     let fileHeaderRow = 1;
     let fileDetectedHeaderRow = 1;
     let fileTotalRows = 0;
@@ -983,7 +1478,18 @@ export async function parseUploadedFiles(
       fileTotalRows += built.table.rowCount;
       fileTables.push(built.table);
       allTables.push(built.table);
+      sheetProfiles.push(built.sheetProfile);
     }
+
+    const allSheets = [...sheetProfiles, ...hiddenSheets];
+    const fileComplexityReasons = [
+      ...new Set(sheetProfiles.flatMap((sheet) => sheet.complexityReasons)),
+    ];
+    const fileComplexity: WorkbookComplexity = sheetProfiles.some(
+      (sheet) => sheet.complexity === "complex",
+    )
+      ? "complex"
+      : "standard";
 
     parsedFiles.push({
       fileName,
@@ -994,6 +1500,15 @@ export async function parseUploadedFiles(
       tableCount: fileTables.length,
       rowCount: fileTotalRows,
       tables: fileTables,
+      profile: {
+        fileName,
+        fileType,
+        complexity: fileComplexity,
+        complexityReasons: fileComplexityReasons,
+        sheetCount: fileType === "csv" ? 1 : Math.max(totalSheets, allSheets.length),
+        hiddenSheetCount: hiddenSheets.length,
+        sheets: allSheets,
+      },
     });
   }
 

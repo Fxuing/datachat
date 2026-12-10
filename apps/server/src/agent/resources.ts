@@ -17,7 +17,7 @@ import {
   createSemanticExtension,
   hasEnabledSemanticEntries,
 } from "../services/semantic-layer.js";
-import { renderSystemPrompt } from "./prompt.js";
+import { renderSystemPrompt, type PromptCapabilities } from "./prompt.js";
 
 /** Functional permissions that shape the agent's resource loader. */
 export interface ConversationPermissions {
@@ -44,6 +44,8 @@ export interface ConversationResourcesInput {
   onMemoryUsed?: (items: MemoryUsageItem[]) => void;
   /** Receives the semantic context injected into a turn, for the run's trace. */
   onSemanticUsed?: (context: RunSemanticContext) => void;
+  /** Optional prompt capability flags; defaults to Fail-Closed with skills matching `skillsDir`. */
+  capabilities?: PromptCapabilities;
   datasourceName: string;
   datasourceType: string;
   datasourceTypeLabel?: string;
@@ -177,6 +179,9 @@ export async function createConversationResources(
       ...(input.datasourceTypeLabel ? { datasourceTypeLabel: input.datasourceTypeLabel } : {}),
       ...(input.dialectGuidance ? { dialectGuidance: input.dialectGuidance } : {}),
       ...(input.extraInstructions ? { extraInstructions: input.extraInstructions } : {}),
+      capabilities: input.capabilities ?? {
+        skills: settings.additionalSkillPaths.length > 0,
+      },
       database: input.database,
     }),
     ...(extensionFactories.length > 0 ? { extensionFactories } : {}),

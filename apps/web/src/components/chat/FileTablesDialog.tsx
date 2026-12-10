@@ -199,6 +199,11 @@ export function FileTablesDialog({
                   className="inline-flex items-center gap-1.5 rounded-md border border-line bg-subtle/50 px-2.5 py-1 text-xs text-inksoft"
                 >
                   <span className="font-medium text-ink">{file.fileName}</span>
+                  {file.complexity === "complex" ? (
+                    <span className="rounded bg-brandsoft px-1.5 py-0.5 text-[10px] font-medium text-brandtext">
+                      复杂报表
+                    </span>
+                  ) : null}
                   <span className="text-[11px] text-muted">
                     {formatFileBytes(file.sizeBytes)} · {file.rowCount.toLocaleString("zh-CN")} 行
                   </span>

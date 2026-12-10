@@ -523,7 +523,7 @@ export function MessageItem({
         onEditResend={onEditResend}
         editDisabled={editDisabled}
       />
-      <div className="flex flex-col gap-2">
+      <div className="flex min-w-0 flex-col gap-2">
         <div className="flex items-center gap-2 text-[11px] font-medium text-muted">
           <span className="flex h-5 w-5 items-center justify-center rounded bg-line text-muted">
             <Bot className="h-3.5 w-3.5" />
@@ -562,7 +562,7 @@ export function MessageItem({
           </div>
         ) : null}
         {assistantText ? (
-          <div className="flex flex-col gap-2">
+          <div className="flex min-w-0 flex-col gap-2">
             {groupedSegments.map((segment, index) => {
               if (segment.type === "markdown") {
                 return segment.content.trim() ? (
@@ -651,7 +651,7 @@ export function MessageItem({
           </div>
         ) : null}
         {standaloneCharts.length > 0 ? (
-          <div className="flex flex-col gap-2">
+          <div className="flex min-w-0 flex-col gap-2">
             {standaloneCharts.map((chart) => (
               <HistoricalChart
                 key={chart.id}

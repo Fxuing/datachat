@@ -51,6 +51,7 @@ import {
   listConversationPage,
   toConversationResponse,
 } from "../services/conversation-service.js";
+import { enrichConversationFileSummaries } from "../services/file-store.js";
 
 export interface ConversationRouteOptions {
   config: AppConfig;
@@ -271,10 +272,17 @@ export async function conversationRoutes(
       if (!conversation) {
         return reply.code(404).send(error("NOT_FOUND", "会话不存在"));
       }
-      return getConversationDetail(opts.db, opts.artifacts, conversation, {
+      const detail = getConversationDetail(opts.db, opts.artifacts, conversation, {
         userId: request.user!.sub,
         isAdmin: request.user!.role === "admin",
       });
+      if (detail.files && detail.files.length > 0) {
+        return {
+          ...detail,
+          files: await enrichConversationFileSummaries(opts.config.dataDir, detail.files),
+        };
+      }
+      return detail;
     },
   );
 

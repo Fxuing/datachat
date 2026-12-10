@@ -117,6 +117,41 @@ describe("createConversationResources permissions", () => {
       .toBe(true);
     expect(loader.getExtensions().errors).toEqual([]);
   });
+
+  it("propagates capabilities into the assembled system prompt", async () => {
+    const skillsDir = seedSkillDirectory();
+    const { loader: restrictedLoader } = await createConversationResources({
+      ...resourceInput("restricted-prompt", skillsDir, false),
+      capabilities: {
+        skills: false,
+        visualization: true,
+        codeAnalysis: false,
+        excelExport: false,
+        reports: false,
+      },
+    });
+    const restrictedPrompt = restrictedLoader.getSystemPrompt() ?? "";
+    expect(restrictedPrompt).not.toContain("python_analyze");
+    expect(restrictedPrompt).not.toContain("create_excel");
+    expect(restrictedPrompt).not.toContain("create_report");
+    expect(restrictedPrompt).not.toContain("读取技能目录文档");
+
+    const { loader: fullLoader } = await createConversationResources({
+      ...resourceInput("full-prompt", skillsDir, true),
+      capabilities: {
+        skills: true,
+        visualization: true,
+        codeAnalysis: true,
+        excelExport: true,
+        reports: true,
+      },
+    });
+    const fullPrompt = fullLoader.getSystemPrompt() ?? "";
+    expect(fullPrompt).toContain("python_analyze");
+    expect(fullPrompt).toContain("create_excel");
+    expect(fullPrompt).toContain("create_report");
+    expect(fullPrompt).toContain("读取技能目录文档");
+  });
 });
 
 describe("skill materialization permissions", () => {

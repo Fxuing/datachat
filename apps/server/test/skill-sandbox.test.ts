@@ -4,6 +4,7 @@ import path from "node:path";
 import fs from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import ExcelJS from "exceljs";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   HttpSkillSandboxRunner,
@@ -25,6 +26,14 @@ function detectPython(): string | null {
 }
 
 const PYTHON_BIN = detectPython();
+
+function detectOpenpyxl(pythonBin: string | null): boolean {
+  if (!pythonBin) return false;
+  const res = spawnSync(pythonBin, ["-c", "import openpyxl"], { encoding: "utf8" });
+  return res.status === 0;
+}
+
+const HAS_OPENPYXL = detectOpenpyxl(PYTHON_BIN);
 
 describe("createSkillSandboxRunner", () => {
   it("fails closed when both skillScriptsEnabled and codeAnalysisEnabled are false or url is missing", () => {
@@ -317,7 +326,113 @@ charts_dir.mkdir(parents=True, exist_ok=True)
       expect(badPngRes.status).toBe("error");
       expect(badPngRes.error).toContain("不是合法的 PNG");
 
-      // 3. Infinite loop killed on timeout and jobs dir cleaned
+      // 3. Rejects invalid rawFiles fileType with 400
+      await expect(
+        runner.execute({
+          scriptCode: "print(1)",
+          inputs: [],
+          rawFiles: [
+            {
+              alias: "bad",
+              originalFileName: "bad.exe",
+              fileType: "exe" as "xlsx",
+              sizeBytes: 3,
+              dataBase64: Buffer.from("abc").toString("base64"),
+            },
+          ],
+          params: {},
+          timeoutMs: 5_000,
+          maxOutputBytes: 1024,
+          maxOutputRows: 10,
+        }),
+      ).rejects.toMatchObject({ code: "VALIDATION" });
+
+      // 4. Mounts rawFiles (.xlsx) read-only into DC_INPUT_DIR and cleans a multi-header FineReport workbook via openpyxl
+      if (HAS_OPENPYXL) {
+        const healthRes = await fetch(`${baseUrl}/health`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const healthJson = (await healthRes.json()) as { packages: string[] };
+        expect(healthJson.packages).toContain("openpyxl");
+
+        const wb = new ExcelJS.Workbook();
+        const ws = wb.addWorksheet("帆软明细");
+        ws.addRow(["2026年经营报表"]);
+        ws.mergeCells("A1:D1");
+        ws.addRow(["大区", "Q1", null, "Q2"]);
+        ws.addRow([null, "收入", "成本", "收入"]);
+        ws.mergeCells("A2:A3");
+        ws.mergeCells("B2:C2");
+        ws.addRow(["华东", 100, 60, 120]);
+        ws.addRow(["华北", 80, 50, 90]);
+        ws.addRow(["小计", 180, 110, 210]);
+        const xlsxBuf = Buffer.from(await wb.xlsx.writeBuffer());
+
+        const cleanRes = await runner.execute({
+          scriptCode: `
+import json, os, pathlib, openpyxl
+
+in_dir = pathlib.Path(os.environ["DC_INPUT_DIR"])
+out_dir = pathlib.Path(os.environ["DC_OUTPUT_DIR"])
+manifest = json.loads((in_dir / "manifest.json").read_text(encoding="utf-8"))
+assert "report" in manifest["files"]
+wb = openpyxl.load_workbook(in_dir / "report.xlsx", data_only=True)
+ws = wb["帆软明细"]
+rows_out = []
+for r in range(4, ws.max_row + 1):
+    region = ws.cell(r, 1).value
+    if not region or str(region).strip() in ("小计", "总计"):
+        continue
+    rows_out.append({
+        "大区": region,
+        "Q1_收入": ws.cell(r, 2).value,
+        "Q1_成本": ws.cell(r, 3).value,
+        "Q2_收入": ws.cell(r, 4).value,
+    })
+(out_dir / "columns.json").write_text(
+    json.dumps([
+        {"name": "大区", "type": "string"},
+        {"name": "Q1_收入", "type": "number"},
+        {"name": "Q1_成本", "type": "number"},
+        {"name": "Q2_收入", "type": "number"},
+    ], ensure_ascii=False),
+    encoding="utf-8",
+)
+(out_dir / "result.jsonl").write_text(
+    "\\n".join(json.dumps(item, ensure_ascii=False) for item in rows_out),
+    encoding="utf-8",
+)
+(out_dir / "summary.json").write_text(json.dumps({"cleanedRows": len(rows_out)}), encoding="utf-8")
+`,
+          inputs: [],
+          rawFiles: [
+            {
+              alias: "report",
+              originalFileName: "帆软报表.xlsx",
+              fileType: "xlsx",
+              sizeBytes: xlsxBuf.length,
+              dataBase64: xlsxBuf.toString("base64"),
+            },
+          ],
+          params: {},
+          timeoutMs: 10_000,
+          maxOutputBytes: 1024 * 1024,
+          maxOutputRows: 100,
+        });
+        expect(cleanRes.status).toBe("ok");
+        expect(cleanRes.summary).toEqual({ cleanedRows: 2 });
+        const cleaned = cleanRes
+          .resultJsonl!.trim()
+          .split("\n")
+          .map((line) => JSON.parse(line));
+        expect(cleaned).toEqual([
+          { 大区: "华东", Q1_收入: 100, Q1_成本: 60, Q2_收入: 120 },
+          { 大区: "华北", Q1_收入: 80, Q1_成本: 50, Q2_收入: 90 },
+        ]);
+        expect(fs.readdirSync(jobsRoot)).toEqual([]);
+      }
+
+      // 5. Infinite loop killed on timeout and jobs dir cleaned
       const timeoutRes = await runner.execute({
         scriptCode: "while True:\n    pass\n",
         inputs: [],

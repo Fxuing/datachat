@@ -1,4 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { init, use as setupECharts } from "echarts/core";
+import { BarChart, LineChart, PieChart, ScatterChart } from "echarts/charts";
+import {
+  GridComponent,
+  LegendComponent,
+  TitleComponent,
+  TooltipComponent,
+} from "echarts/components";
+import { LabelLayout } from "echarts/features";
+import { SVGRenderer } from "echarts/renderers";
 import {
   availableChartModes,
   detectChartBaseMode,
@@ -73,6 +83,182 @@ describe("normalizeChartOption", () => {
       labelLine: { length: 10, length2: 10 },
       labelLayout: { hideOverlap: true },
     });
+  });
+
+  it("normalizes legacy Cartesian options to ECharts 6 outerBounds, centers xAxis name, and truncates long category labels idempotently", () => {
+    const legacy = {
+      color: ["#4E79A7", "#F28E2B"],
+      tooltip: { trigger: "axis" },
+      legend: { top: 0, type: "scroll" },
+      grid: { left: 48, right: 24, top: 56, bottom: 48, containLabel: true },
+      xAxis: {
+        type: "category",
+        name: "客户名称",
+        data: Array.from({ length: 15 }, (_, i) => `上海浦东高新科技有限集团公司第${i + 1}分公司`),
+        axisLabel: { rotate: 30 },
+      },
+      yAxis: { type: "value", name: "合同金额（万元）" },
+      series: [
+        { name: "2025年", type: "bar", data: Array.from({ length: 15 }, (_, i) => (i + 1) * 100) },
+        { name: "2026年", type: "bar", data: Array.from({ length: 15 }, (_, i) => (i + 1) * 120) },
+      ],
+    };
+
+    const normalized = normalizeChartOption(legacy);
+    expect(normalized?.grid).toMatchObject({
+      left: 16,
+      right: 16,
+      bottom: 16,
+      containLabel: false,
+      outerBoundsMode: "auto",
+      outerBoundsContain: "all",
+      outerBoundsClampWidth: "40%",
+      outerBoundsClampHeight: "45%",
+    });
+    const xAxis = normalized?.xAxis as Record<string, unknown>;
+    expect(xAxis.nameLocation).toBe("middle");
+    expect(xAxis.axisLine).toMatchObject({ onZero: false });
+    // Original category data stays intact for tooltips, drill-down, and table view.
+    expect((xAxis.data as string[])[0]).toBe("上海浦东高新科技有限集团公司第1分公司");
+    const xLabel = xAxis.axisLabel as {
+      rotate: number;
+      hideOverlap: boolean;
+      overflow: string;
+      ellipsis: string;
+      formatter: (raw: unknown) => string;
+    };
+    expect(xLabel.rotate).toBe(30);
+    expect(xLabel.hideOverlap).toBe(true);
+    expect(xLabel.overflow).toBe("truncate");
+    expect(xLabel.ellipsis).toBe("…");
+    expect(typeof xLabel.formatter).toBe("function");
+    const formatted = xLabel.formatter("上海浦东高新科技有限集团公司第1分公司");
+    expect(formatted.endsWith("…")).toBe(true);
+    expect(formatted.length).toBeLessThan("上海浦东高新科技有限集团公司第1分公司".length);
+    expect(xLabel.formatter("华东")).toBe("华东");
+
+    const yAxis = normalized?.yAxis as Record<string, unknown>;
+    expect(yAxis.nameTextStyle).toMatchObject({ align: "left", overflow: "truncate" });
+    expect(normalized?.legend).toMatchObject({ type: "scroll", top: 4 });
+
+    // Idempotent across a second normalization pass (e.g. offscreen light-mode PNG export).
+    const secondPass = normalizeChartOption(normalized);
+    const secondLabel = (secondPass?.xAxis as { axisLabel: { formatter: (raw: unknown) => string } })
+      .axisLabel;
+    expect(secondLabel.formatter("上海浦东高新科技有限集团公司第1分公司")).toBe(formatted);
+
+    // Scatter value xAxis must not attach category truncation formatter.
+    const scatterNorm = normalizeChartOption({
+      xAxis: { type: "value", name: "单价" },
+      yAxis: { type: "value", name: "销量" },
+      series: [{ type: "scatter", data: [[100.5, 20]] }],
+    });
+    expect(
+      (scatterNorm?.xAxis as { axisLabel: { formatter?: unknown } }).axisLabel.formatter,
+    ).toBeUndefined();
+  });
+
+  it("renders Cartesian charts via ECharts 6 SSR SVG without LegacyGridContainLabel warnings or viewport clipping", () => {
+    setupECharts([
+      BarChart,
+      LineChart,
+      PieChart,
+      ScatterChart,
+      GridComponent,
+      LegendComponent,
+      TitleComponent,
+      TooltipComponent,
+      LabelLayout,
+      SVGRenderer,
+    ]);
+
+    const legacy = {
+      legend: { top: 0, type: "scroll" },
+      grid: { left: 48, right: 24, top: 56, bottom: 48, containLabel: true },
+      xAxis: {
+        type: "category",
+        name: "客户名称",
+        data: Array.from({ length: 15 }, (_, i) => `上海浦东高新科技有限集团公司第${i + 1}分公司`),
+        axisLabel: { rotate: 30 },
+      },
+      yAxis: { type: "value", name: "合同金额" },
+      series: [
+        { name: "2025年", type: "bar", data: Array.from({ length: 15 }, (_, i) => (i + 1) * 100) },
+        { name: "2026年", type: "bar", data: Array.from({ length: 15 }, (_, i) => (i + 1) * 120) },
+      ],
+    };
+
+    const normalized = normalizeChartOption(legacy);
+    expect(normalized).not.toBeNull();
+
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    // Provide a deterministic measureText context only for this SSR test so jsdom does not emit
+    // unimplemented canvas warnings and ECharts measures Chinese/ASCII label widths realistically.
+    const canvasSpy = vi
+      .spyOn(HTMLCanvasElement.prototype, "getContext")
+      .mockImplementation((() => ({
+        font: "",
+        measureText: (text: string) => ({
+          width: [...text].reduce((sum, ch) => sum + (ch.charCodeAt(0) > 127 ? 12 : 7), 0),
+        }),
+      })) as unknown as typeof HTMLCanvasElement.prototype.getContext);
+    const width = 420;
+    const height = 240;
+    const chart = init(null as unknown as HTMLElement, undefined, {
+      renderer: "svg",
+      ssr: true,
+      width,
+      height,
+    });
+    try {
+      chart.setOption(normalized as Record<string, unknown>);
+      const svg = chart.renderToSVGString();
+
+      const logged = [...logSpy.mock.calls, ...warnSpy.mock.calls].flat().join(" ");
+      expect(logged).not.toContain("LegacyGridContainLabel");
+
+      // Parse SVG <text> nodes and horizontal grid lines to verify plot height and text bounds.
+      const texts = [...svg.matchAll(/<text([^>]*)>([^<]*)<\/text>/g)].map((match) => {
+        const attrs = match[1] ?? "";
+        const tr = (attrs.match(/transform="([^"]+)"/) ?? [])[1] ?? "";
+        const tMatch = tr.match(/translate\(([-\d.]+)\s+([-\d.]+)\)/);
+        const mMatch = tr.match(
+          /matrix\(([-\d.]+),([-\d.]+),([-\d.]+),([-\d.]+),([-\d.]+),([-\d.]+)\)/,
+        );
+        const tx = tMatch ? Number(tMatch[1]) : mMatch ? Number(mMatch[5]) : 0;
+        const ty = tMatch ? Number(tMatch[2]) : mMatch ? Number(mMatch[6]) : 0;
+        return { text: match[2] ?? "", tx, ty };
+      });
+
+      const xAxisTitle = texts.find((node) => node.text === "客户名称");
+      expect(xAxisTitle).toBeDefined();
+      expect(xAxisTitle!.tx).toBeGreaterThan(40);
+      expect(xAxisTitle!.tx).toBeLessThan(width - 40);
+      expect(xAxisTitle!.ty).toBeLessThan(height);
+
+      for (const node of texts) {
+        expect(node.tx).toBeGreaterThanOrEqual(0);
+        expect(node.tx).toBeLessThanOrEqual(width);
+        expect(node.ty).toBeGreaterThanOrEqual(0);
+        expect(node.ty).toBeLessThanOrEqual(height);
+      }
+
+      const hLines = [...svg.matchAll(/<path[^>]*d="([^"]+)"[^>]*>/g)]
+        .map((match) => match[1]?.match(/^M([\d.]+)\s+([\d.]+)L([\d.]+)\s+([\d.]+)$/))
+        .filter((match): match is RegExpMatchArray => Boolean(match))
+        .map((match) => ({ y1: Number(match[2]), y2: Number(match[4]) }))
+        .filter((line) => Math.abs(line.y1 - line.y2) < 1);
+      expect(hLines.length).toBeGreaterThan(0);
+      const gridHeight =
+        Math.max(...hLines.map((l) => l.y1)) - Math.min(...hLines.map((l) => l.y1));
+      expect(gridHeight).toBeGreaterThanOrEqual(60);
+    } finally {
+      chart.dispose();
+      canvasSpy.mockRestore();
+      logSpy.mockRestore();
+      warnSpy.mockRestore();
+    }
   });
 });
 

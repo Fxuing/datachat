@@ -1,9 +1,13 @@
 import { Type } from "typebox";
 import { findDatasource } from "../../db/repositories/datasources.js";
 import { findConversationAttachment } from "../../db/repositories/conversation-attachments.js";
+import { findConversationFile } from "../../db/repositories/conversation-files.js";
 import { findRun, saveRunScopeSnapshot } from "../../db/repositories/runs.js";
 import type { ColumnInfo, ColumnType } from "../../services/artifacts.js";
 import { readParsedAttachment } from "../../services/attachment-store.js";
+import { hydrateXlsxFormulasIfNeeded } from "../../services/excel-formula.js";
+import { readConversationRawFile } from "../../services/file-store.js";
+import { authorizeFileConversationAccess } from "../../services/query-service.js";
 import {
   datasourcePolicyHashFrom,
   parseScopeSnapshot,
@@ -15,8 +19,9 @@ import {
   isValidPngBuffer,
   type SandboxExecuteResult,
   type SandboxInputDataset,
+  type SandboxInputRawFile,
 } from "../skill-sandbox.js";
-import { errorMessage, type AgentToolContext } from "./context.js";
+import { errorMessage, isFileToolContext, type AgentToolContext } from "./context.js";
 
 export const SANDBOX_MAX_INPUTS = 5;
 export const SANDBOX_MAX_PARAMS_BYTES = 16 * 1024;
@@ -35,12 +40,12 @@ export const sandboxInputItemSchema = Type.Object({
   alias: Type.String({
     minLength: 1,
     maxLength: 32,
-    description: "传给脚本的数据集别名（如 sales），脚本从 inputs/<alias>.jsonl 读取",
+    description: "传给脚本的数据集/文件别名（如 sales 或 report），脚本从 inputs/<alias>.jsonl 或 inputs/<alias>.xlsx 读取",
   }),
   artifactId: Type.Optional(
     Type.String({
       minLength: 1,
-      description: "当前会话中 db_query 或前置分析产出的 result 类型 artifactId（与 attachmentId 二选一）",
+      description: "当前会话中 db_query 或前置分析产出的 result 类型 artifactId（与 attachmentId / fileId 三选一）",
     }),
   ),
   attachmentId: Type.Optional(
@@ -55,6 +60,12 @@ export const sandboxInputItemSchema = Type.Object({
       description: "配合 attachmentId 使用：附件提取的表格 ID（如 table_1）",
     }),
   ),
+  fileId: Type.Optional(
+    Type.String({
+      minLength: 1,
+      description: "当前文件分析会话的上传文件 ID（将原始 .xlsx/.csv 挂载到 DC_INPUT_DIR/<alias>.<ext> 供 openpyxl/pandas 清洗分析）",
+    }),
+  ),
 });
 
 export interface SandboxInputItem {
@@ -62,6 +73,7 @@ export interface SandboxInputItem {
   artifactId?: string;
   attachmentId?: string;
   tableId?: string;
+  fileId?: string;
 }
 
 export interface PersistedSandboxImage {
@@ -83,6 +95,7 @@ export type PrepareInputsResult =
   | {
       ok: true;
       datasets: SandboxInputDataset[];
+      rawFiles: SandboxInputRawFile[];
       truncatedInputs: TruncatedSandboxInput[];
     }
   | { ok: false; code: string; message: string; auditStatus: "rejected" | "error" };
@@ -194,6 +207,7 @@ export async function prepareSandboxInputs(input: {
 
   const seenAliases = new Set<string>();
   const datasets: SandboxInputDataset[] = [];
+  const rawFiles: SandboxInputRawFile[] = [];
   const truncatedInputs: TruncatedSandboxInput[] = [];
   const inputSnapshots: ScopeSnapshot[] = [];
   let totalInputBytes = 0;
@@ -208,6 +222,79 @@ export async function prepareSandboxInputs(input: {
       };
     }
     seenAliases.add(item.alias);
+
+    if (item.fileId) {
+      if (!isFileToolContext(ctx)) {
+        return {
+          ok: false,
+          code: "FILE_NOT_FOUND",
+          message: "仅文件分析会话支持挂载原始上传文件",
+          auditStatus: "rejected",
+        };
+      }
+      const denied = authorizeFileConversationAccess(ctx.db, ctx.userId, ctx.conversationId);
+      if (denied) {
+        return {
+          ok: false,
+          code: "FORBIDDEN",
+          message: denied,
+          auditStatus: "rejected",
+        };
+      }
+      const fileRow = findConversationFile(
+        ctx.db,
+        item.fileId,
+        ctx.conversationId,
+        ctx.userId,
+      );
+      if (!fileRow) {
+        return {
+          ok: false,
+          code: "FILE_NOT_FOUND",
+          message: `未找到文件 ${item.fileId} 或它不属于当前会话`,
+          auditStatus: "rejected",
+        };
+      }
+      const buf = await readConversationRawFile(
+        ctx.config.dataDir,
+        ctx.conversationId,
+        fileRow.id,
+        fileRow.fileType,
+      );
+      if (!buf) {
+        return {
+          ok: false,
+          code: "RAW_FILE_NOT_FOUND",
+          message: `文件「${fileRow.fileName}」未保留原始文件，无法挂载到沙箱`,
+          auditStatus: "rejected",
+        };
+      }
+      let mountBuf = buf;
+      if (fileRow.fileType === "xlsx") {
+        try {
+          mountBuf = await hydrateXlsxFormulasIfNeeded(buf);
+        } catch {
+          mountBuf = buf;
+        }
+      }
+      totalInputBytes += mountBuf.length;
+      if (totalInputBytes > maxInputBytes) {
+        return {
+          ok: false,
+          code: "INPUT_TOO_LARGE",
+          message: `输入数据集总体积超过 ${Math.floor(maxInputBytes / (1024 * 1024))} MB 上限`,
+          auditStatus: "rejected",
+        };
+      }
+      rawFiles.push({
+        alias: item.alias,
+        originalFileName: fileRow.fileName,
+        fileType: fileRow.fileType,
+        sizeBytes: mountBuf.length,
+        dataBase64: mountBuf.toString("base64"),
+      });
+      continue;
+    }
 
     if (item.attachmentId) {
       const tableId = item.tableId?.trim() || "table_1";
@@ -281,7 +368,7 @@ export async function prepareSandboxInputs(input: {
       return {
         ok: false,
         code: "VALIDATION",
-        message: `输入数据集「${item.alias}」必须提供 artifactId 或 attachmentId`,
+        message: `输入数据集「${item.alias}」必须提供 artifactId、attachmentId 或 fileId`,
         auditStatus: "rejected",
       };
     }
@@ -417,7 +504,7 @@ export async function prepareSandboxInputs(input: {
     }
   }
 
-  return { ok: true, datasets, truncatedInputs };
+  return { ok: true, datasets, rawFiles, truncatedInputs };
 }
 
 /**

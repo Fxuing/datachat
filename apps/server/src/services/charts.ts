@@ -122,6 +122,16 @@ function hasPlottedValue(group: Group, aggregate: ChartAggregate | undefined): b
   return group.count > 0;
 }
 
+const DATE_LABEL = /^\d{4}-\d{2}(-\d{2})?([T ].*)?$/;
+
+function displayUnits(text: string): number {
+  let units = 0;
+  for (const ch of text) {
+    units += ch.charCodeAt(0) > 127 ? 2 : 1;
+  }
+  return units;
+}
+
 function compareText(left: string, right: string): number {
   return left.localeCompare(right);
 }
@@ -314,17 +324,69 @@ export function buildChartOption(input: {
     };
   });
 
+  const isDateCategories =
+    !isScatter &&
+    categories.length >= 2 &&
+    (xType === "date" || categories.every((label) => DATE_LABEL.test(label)));
+  const maxCategoryUnits = categories.reduce(
+    (max, label) => Math.max(max, displayUnits(label)),
+    0,
+  );
+  const shouldRotate =
+    !isScatter &&
+    !isDateCategories &&
+    categories.length > 1 &&
+    (categories.length > 12 ||
+      (categories.length > 6 && maxCategoryUnits > 12) ||
+      (categories.length > 4 && maxCategoryUnits > 18));
+  const labelWidth = shouldRotate ? 96 : categories.length > 6 ? 88 : 112;
+
   const option: Record<string, unknown> = {
     color: NEUTRAL_COLORS,
     tooltip: { trigger: isScatter ? "item" : "axis" },
-    grid: { left: 48, right: 24, top: hasSeries ? 56 : 32, bottom: 48, containLabel: true },
+    grid: {
+      left: 16,
+      right: 16,
+      top: hasSeries ? 52 : 34,
+      bottom: 16,
+      containLabel: false,
+      outerBoundsMode: "auto",
+      outerBounds: {
+        left: 8,
+        right: 12,
+        top: hasSeries ? 32 : 8,
+        bottom: 8,
+      },
+      outerBoundsContain: "all",
+      outerBoundsClampWidth: "40%",
+      outerBoundsClampHeight: "45%",
+    },
     xAxis: {
       type: isScatter ? "value" : "category",
       name: chart.x,
+      nameLocation: "middle",
+      nameGap: shouldRotate ? 56 : 26,
+      nameTextStyle: { overflow: "truncate", width: 160 },
+      axisLine: { onZero: false },
       ...(isScatter ? {} : { data: categories }),
-      axisLabel: { rotate: categories.length > 12 ? 30 : 0 },
+      axisLabel: {
+        rotate: shouldRotate ? 30 : 0,
+        hideOverlap: true,
+        ...(isScatter
+          ? {}
+          : {
+              width: labelWidth,
+              overflow: "truncate",
+              ellipsis: "…",
+            }),
+      },
     },
-    yAxis: { type: "value", name: chart.y },
+    yAxis: {
+      type: "value",
+      name: chart.y,
+      nameTextStyle: { align: "left", overflow: "truncate", width: 160 },
+      axisLabel: { hideOverlap: true },
+    },
     series,
   };
   if (hasSeries) {

@@ -15,7 +15,11 @@ import {
   findUserByUsername,
   insertUser,
 } from "../db/repositories/users.js";
-import { decodeCsvBuffer, parseCsvText } from "./file-import.js";
+import {
+  evaluateWorkbookFormulas,
+  type EvaluatedFormulaCell,
+} from "./excel-formula.js";
+import { decodeCsvBuffer, loadXlsxWorkbook, parseCsvText } from "./file-import.js";
 
 export const USER_IMPORT_MAX_ROWS = 200;
 export const USER_IMPORT_MAX_FILE_BYTES = 2 * 1024 * 1024;
@@ -136,7 +140,7 @@ function formatUtcDate(date: Date): string {
   return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;
 }
 
-function cellToString(value: unknown): string {
+function cellToString(value: unknown, evaluatedCell?: EvaluatedFormulaCell): string {
   if (value === null || value === undefined) return "";
   if (typeof value === "string") return value.trim();
   if (typeof value === "number") return Number.isFinite(value) ? String(value) : "";
@@ -152,7 +156,13 @@ function cellToString(value: unknown): string {
     }
     if ("error" in obj) return "";
     if ("result" in obj || "formula" in obj || "sharedFormula" in obj) {
-      return cellToString(obj.result);
+      if (obj.result !== undefined && obj.result !== null) {
+        return cellToString(obj.result);
+      }
+      if (evaluatedCell && !evaluatedCell.isError) {
+        return cellToString(evaluatedCell.value);
+      }
+      return "";
     }
     if ("text" in obj || "hyperlink" in obj) {
       const text = cellToString(obj.text);
@@ -176,10 +186,9 @@ export async function parseUserImportBuffer(fileName: string, buffer: Buffer): P
     return parseUserImportCsvText(decodeCsvBuffer(buffer));
   }
   if (ext === ".xlsx") {
-    const workbook = new ExcelJS.Workbook();
+    let workbook: Awaited<ReturnType<typeof loadXlsxWorkbook>>["workbook"];
     try {
-      const arrayBuffer = Uint8Array.from(buffer).buffer;
-      await workbook.xlsx.load(arrayBuffer);
+      ({ workbook } = await loadXlsxWorkbook(buffer));
     } catch (error) {
       throw new UserImportError(
         "PARSE_ERROR",
@@ -187,6 +196,7 @@ export async function parseUserImportBuffer(fileName: string, buffer: Buffer): P
         400,
       );
     }
+    const formulaEval = evaluateWorkbookFormulas(workbook);
     const worksheet = workbook.worksheets.find(
       (sheet) => sheet.state !== "hidden" && sheet.state !== "veryHidden",
     );
@@ -198,7 +208,8 @@ export async function parseUserImportBuffer(fileName: string, buffer: Buffer): P
       const wsRow = worksheet.getRow(r);
       const rowValues: string[] = [];
       for (let c = 1; c <= worksheet.columnCount; c += 1) {
-        rowValues.push(cellToString(wsRow.getCell(c).value));
+        const evaluated = formulaEval.cells.get(`${worksheet.name}!${r},${c}`);
+        rowValues.push(cellToString(wsRow.getCell(c).value, evaluated));
       }
       rows.push(rowValues);
     }

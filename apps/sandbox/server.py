@@ -31,7 +31,9 @@ from typing import Any
 
 
 JOBS_ROOT = Path(os.environ.get("SANDBOX_JOBS_DIR") or os.path.join(tempfile.gettempdir(), "datachat-sandbox-jobs"))
-MAX_REQUEST_BYTES = int(os.environ.get("SANDBOX_MAX_REQUEST_BYTES", str(24 * 1024 * 1024)))
+MAX_REQUEST_BYTES = int(os.environ.get("SANDBOX_MAX_REQUEST_BYTES", str(36 * 1024 * 1024)))
+MAX_RAW_FILES_BYTES = int(os.environ.get("SANDBOX_MAX_RAW_FILES_BYTES", str(24 * 1024 * 1024)))
+ALLOWED_RAW_FILE_TYPES = {"xlsx", "csv"}
 MAX_TIMEOUT_MS = int(os.environ.get("SANDBOX_MAX_TIMEOUT_MS", "60000"))
 DEFAULT_TIMEOUT_MS = int(os.environ.get("SANDBOX_DEFAULT_TIMEOUT_MS", "15000"))
 SANDBOX_MEM_MB = int(os.environ.get("SANDBOX_MEM_MB", "768"))
@@ -171,8 +173,13 @@ def _execute_job(payload: dict[str, Any], conn: socket.socket | None = None) -> 
         return 400, {"error": {"code": "VALIDATION", "message": "scriptCode 不能为空"}}
 
     raw_inputs = payload.get("inputs") or []
-    if not isinstance(raw_inputs, list) or len(raw_inputs) > 5:
-        return 400, {"error": {"code": "VALIDATION", "message": "inputs 最多支持 5 个数据集"}}
+    raw_files = payload.get("rawFiles") or []
+    if (
+        not isinstance(raw_inputs, list)
+        or not isinstance(raw_files, list)
+        or len(raw_inputs) + len(raw_files) > 5
+    ):
+        return 400, {"error": {"code": "VALIDATION", "message": "inputs 与 rawFiles 总数最多支持 5 个"}}
 
     params = payload.get("params")
     if params is None:
@@ -250,9 +257,47 @@ def _execute_job(payload: dict[str, Any], conn: socket.socket | None = None) -> 
                     "truncated": bool(item.get("truncated", False)),
                 }
 
+            manifest_files: dict[str, Any] = {}
+            total_raw_bytes = 0
+            for item in raw_files:
+                if not isinstance(item, dict):
+                    return 400, {"error": {"code": "VALIDATION", "message": "rawFiles 条目无效"}}
+                alias = item.get("alias")
+                file_type = item.get("fileType")
+                data_b64 = item.get("dataBase64")
+                if not isinstance(alias, str) or not _safe_alias(alias) or alias in seen_aliases:
+                    return 400, {"error": {"code": "VALIDATION", "message": f"非法的原始文件别名: {alias}"}}
+                if not isinstance(file_type, str) or file_type not in ALLOWED_RAW_FILE_TYPES:
+                    return 400, {"error": {"code": "VALIDATION", "message": f"不支持的原始文件类型: {file_type}"}}
+                if not isinstance(data_b64, str) or not data_b64:
+                    return 400, {"error": {"code": "VALIDATION", "message": f"原始文件 {alias} 缺少 dataBase64"}}
+                try:
+                    raw_bytes = base64.b64decode(data_b64, validate=True)
+                except Exception:
+                    return 400, {"error": {"code": "VALIDATION", "message": f"原始文件 {alias} 的 Base64 数据无效"}}
+                total_raw_bytes += len(raw_bytes)
+                if total_raw_bytes > MAX_RAW_FILES_BYTES:
+                    return 413, {"error": {"code": "PAYLOAD_TOO_LARGE", "message": "原始文件总体积超过沙箱上限"}}
+                seen_aliases.add(alias)
+                rel = f"{alias}.{file_type}"
+                raw_path = inputs_dir / rel
+                raw_path.write_bytes(raw_bytes)
+                if os.name == "posix":
+                    os.chmod(raw_path, 0o400)
+                orig_name = item.get("originalFileName")
+                manifest_files[alias] = {
+                    "path": f"inputs/{rel}",
+                    "originalFileName": orig_name if isinstance(orig_name, str) and orig_name else rel,
+                    "fileType": file_type,
+                    "sizeBytes": len(raw_bytes),
+                }
+
             manifest_path = inputs_dir / "manifest.json"
             manifest_path.write_text(
-                json.dumps({"params": params, "inputs": manifest_inputs}, ensure_ascii=False),
+                json.dumps(
+                    {"params": params, "inputs": manifest_inputs, "files": manifest_files},
+                    ensure_ascii=False,
+                ),
                 encoding="utf-8",
             )
             script_file.write_text(script_code, encoding="utf-8")
@@ -490,7 +535,7 @@ class handler(BaseHTTPRequestHandler):
             return
         packages = [
             pkg
-            for pkg in ("numpy", "pandas", "scipy", "statsmodels", "sklearn", "matplotlib")
+            for pkg in ("numpy", "pandas", "scipy", "statsmodels", "sklearn", "matplotlib", "openpyxl", "xlrd")
             if importlib.util.find_spec(pkg) is not None
         ]
         self._send_json(200, {"ok": True, "python": sys.version.split()[0], "packages": packages})

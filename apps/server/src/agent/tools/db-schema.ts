@@ -1,5 +1,6 @@
 import { Type, type Static } from "typebox";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { resolveUserAccess } from "../../auth/access.js";
 import { findDatasource } from "../../db/repositories/datasources.js";
 import { findUserById } from "../../db/repositories/users.js";
 import { listScopePolicies } from "../../db/repositories/data-scope.js";
@@ -15,6 +16,10 @@ import {
   type FileColumnFormatHint,
 } from "../../db/repositories/conversation-files.js";
 import { listConversationAttachments } from "../../db/repositories/conversation-attachments.js";
+import {
+  conversationRawFileExists,
+  readConversationRawProfile,
+} from "../../services/file-store.js";
 import {
   authorizeDatasourceAccess,
   authorizeFileConversationAccess,
@@ -118,13 +123,45 @@ function matchesTable(table: SchemaTable, wanted: string): boolean {
   );
 }
 
+interface FileSchemaRawEntry {
+  fileId: string;
+  fileName: string;
+  fileType: "xlsx" | "csv";
+  sizeBytes: number;
+  hasRawFile: boolean;
+  complexity: "standard" | "complex";
+  complexityReasons: string[];
+  sheetCount: number;
+  hiddenSheetCount: number;
+  mergedRangeCount: number;
+}
+
 /**
  * Serialize the schema, dropping trailing tables/columns until the JSON fits.
  * The result always stays valid JSON with an explicit `truncated` flag.
  */
-function renderTables(tables: TableOutput[]): { text: string; truncated: boolean } {
+function renderTables(
+  tables: TableOutput[],
+  extra?: {
+    rawFiles?: FileSchemaRawEntry[];
+    canUsePythonAnalyze?: boolean;
+    rawFileHint?: string;
+  },
+): { text: string; truncated: boolean } {
   let truncated = false;
-  let text = safeJsonStringify({ tables, truncated });
+  const rawFiles = extra?.rawFiles ? [...extra.rawFiles] : undefined;
+  const serialize = () =>
+    safeJsonStringify({
+      tables,
+      truncated,
+      ...(rawFiles ? { rawFiles } : {}),
+      ...(extra?.canUsePythonAnalyze !== undefined
+        ? { canUsePythonAnalyze: extra.canUsePythonAnalyze }
+        : {}),
+      ...(extra?.rawFileHint ? { rawFileHint: extra.rawFileHint } : {}),
+    });
+
+  let text = serialize();
   while (Buffer.byteLength(text, "utf8") > MAX_SCHEMA_BYTES) {
     truncated = true;
     const last = tables.at(-1);
@@ -136,10 +173,12 @@ function renderTables(tables: TableOutput[]): { text: string; truncated: boolean
       last.indexes.pop();
     } else if (last && last.fks.length > 0) {
       last.fks.pop();
+    } else if (rawFiles && rawFiles.length > 1) {
+      rawFiles.pop();
     } else {
       break;
     }
-    text = safeJsonStringify({ tables, truncated });
+    text = serialize();
   }
   return { text, truncated };
 }
@@ -247,7 +286,59 @@ export function createDbSchemaTool(ctx: AgentToolContext): ToolDefinition<typeof
           );
         }
         const { tables, total } = selectTables(snapshot, params);
-        const { text, truncated } = renderTables(tables);
+        const files = listConversationFiles(ctx.db, ctx.conversationId);
+        const rawFiles: FileSchemaRawEntry[] = await Promise.all(
+          files.map(async (file) => {
+            const [hasRawFile, profile] = await Promise.all([
+              conversationRawFileExists(
+                ctx.config.dataDir,
+                ctx.conversationId,
+                file.id,
+                file.fileType,
+              ),
+              readConversationRawProfile(ctx.config.dataDir, ctx.conversationId, file.id),
+            ]);
+            const mergedRangeCount =
+              profile?.sheets.reduce((sum, s) => sum + s.mergedRangeCount, 0) ?? 0;
+            return {
+              fileId: file.id,
+              fileName: file.fileName,
+              fileType: file.fileType,
+              sizeBytes: file.sizeBytes,
+              hasRawFile,
+              complexity: profile?.complexity ?? "standard",
+              complexityReasons: profile?.complexityReasons ?? [],
+              sheetCount: profile?.sheetCount ?? file.tableCount,
+              hiddenSheetCount: profile?.hiddenSheetCount ?? 0,
+              mergedRangeCount,
+            };
+          }),
+        );
+        const user = findUserById(ctx.db, ctx.userId);
+        const access = user ? resolveUserAccess(ctx.db, user) : null;
+        const canUsePythonAnalyze = Boolean(
+          ctx.config.codeAnalysisEnabled &&
+            ctx.sandboxRunner &&
+            access?.permissions.has("analysis.code.run"),
+        );
+        const hasComplexRaw = rawFiles.some(
+          (f) => f.hasRawFile && (f.complexity === "complex" || f.hiddenSheetCount > 0),
+        );
+        const rawFileHint = hasComplexRaw
+          ? canUsePythonAnalyze
+            ? "检测到复杂报表结构或隐藏工作表：请先调用 inspect_excel(fileId=...) 查看原始布局与合并范围，再用 python_analyze 传 inputs:[{alias:'raw', fileId:'...'}] 通过 openpyxl/pandas 读取 DC_INPUT_DIR/raw.<ext> 完成清洗与计算。"
+            : "检测到复杂报表结构或隐藏工作表：可先调用 inspect_excel(fileId=...) 核对原始行列与合并结构；当前未启用 Python 沙箱，若 SQLite 导入表不完整请如实向用户说明限制。"
+          : undefined;
+        const { text, truncated } = renderTables(
+          tables,
+          rawFiles.length > 0
+            ? {
+                rawFiles,
+                canUsePythonAnalyze,
+                ...(rawFileHint ? { rawFileHint } : {}),
+              }
+            : undefined,
+        );
         return textResult(text, {
           tableCount: total,
           returned: tables.length,

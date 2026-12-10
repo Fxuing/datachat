@@ -436,7 +436,7 @@ function DashboardView({ share }: { share: Extract<PublicShare, { type: "dashboa
           {share.cards.map((card, index) => (
             <div
               key={`${card.title}-${index}`}
-              className={cn("flex flex-col gap-1", card.width === 2 && "lg:col-span-2")}
+              className={cn("flex min-w-0 flex-col gap-1", card.width === 2 && "lg:col-span-2")}
             >
               <ChartCard
                 title={card.title}

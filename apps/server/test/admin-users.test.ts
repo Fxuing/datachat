@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import ExcelJS from "exceljs";
+import JSZip from "jszip";
 import { beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
 import { createDb, type Db } from "../src/db/client.js";
@@ -15,6 +16,7 @@ import { createRole, setUserRoles } from "../src/db/repositories/roles.js";
 import { queryAudit } from "../src/db/schema.js";
 import { hashPassword } from "../src/auth/password.js";
 import { createSessionSigner } from "../src/auth/jwt.js";
+import { parseUserImportBuffer } from "../src/services/user-import.js";
 import { testConfig } from "./helpers/config.js";
 
 const config = testConfig;
@@ -657,5 +659,45 @@ describe("admin users", () => {
     expect(importSheet.getCell("F2").dataValidation).toBeUndefined();
     expect(wb.getWorksheet("选项参考")!.getCell("E2").value).toContain("暂无启用部门");
     await a.close();
+  });
+
+  it("parses user import .xlsx files that contain embedded chart drawing XML", async () => {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet("用户导入");
+    ws.addRow(["用户名", "姓名", "初始密码", "系统角色"]);
+    ws.addRow(["chart_user", "Chart User", "Pass1234", "普通用户"]);
+    const rawBuf = Buffer.from(await wb.xlsx.writeBuffer());
+    const zip = await JSZip.loadAsync(rawBuf);
+    zip.file(
+      "xl/charts/chart1.xml",
+      `<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"></c:chartSpace>`,
+    );
+    zip.file(
+      "xl/drawings/drawing1.xml",
+      `<wsDr xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing"><oneCellAnchor><from><col>0</col><colOff>0</colOff><row>3</row><rowOff>0</rowOff></from><ext cx="10" cy="10"/><graphicFrame><nvGraphicFramePr><cNvPr id="1" name="Chart 1"/><cNvGraphicFramePr/></nvGraphicFramePr><xfrm/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart r:id="rId1"/></a:graphicData></a:graphic></graphicFrame><clientData/></oneCellAnchor></wsDr>`,
+    );
+    zip.file(
+      "xl/drawings/_rels/drawing1.xml.rels",
+      `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="/xl/charts/chart1.xml" Id="rId1"/></Relationships>`,
+    );
+    zip.file(
+      "xl/worksheets/_rels/sheet1.xml.rels",
+      `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="/xl/drawings/drawing1.xml" Id="rId1"/></Relationships>`,
+    );
+    const s1 = await zip.file("xl/worksheets/sheet1.xml")!.async("string");
+    zip.file(
+      "xl/worksheets/sheet1.xml",
+      s1.replace(
+        "</worksheet>",
+        `<drawing xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId1"/></worksheet>`,
+      ),
+    );
+    const patchedBuf = await zip.generateAsync({ type: "nodebuffer" });
+
+    const rows = await parseUserImportBuffer("users-with-chart.xlsx", patchedBuf);
+    expect(rows).toEqual([
+      ["用户名", "姓名", "初始密码", "系统角色"],
+      ["chart_user", "Chart User", "Pass1234", "普通用户"],
+    ]);
   });
 });

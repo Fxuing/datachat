@@ -1,9 +1,10 @@
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
-import type { AgentToolContext } from "./context.js";
+import { isFileToolContext, type AgentToolContext } from "./context.js";
 import { createDbExplainTool } from "./db-explain.js";
 import { createDbQueryTool } from "./db-query.js";
 import { createDbSchemaTool } from "./db-schema.js";
 import { createExcelTool } from "./create-excel.js";
+import { createInspectExcelTool } from "./inspect-excel.js";
 import { createListArtifactsTool } from "./list-artifacts.js";
 import { createMakeChartTool } from "./make-chart.js";
 import { createPythonAnalyzeTool } from "./python-analyze.js";
@@ -48,6 +49,9 @@ export function buildAgentTools(
     createSearchAttachmentTool(ctx) as ToolDefinition,
     createInspectAttachmentImageTool(ctx) as ToolDefinition,
   ];
+  if (isFileToolContext(ctx)) {
+    tools.push(createInspectExcelTool(ctx) as ToolDefinition);
+  }
   if (options.canCreateReports === true) {
     tools.push(createReportTool(ctx) as ToolDefinition);
   }

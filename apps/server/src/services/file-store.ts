@@ -1,7 +1,22 @@
-import { access, copyFile, mkdir, rename, rm, stat } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import {
+  access,
+  copyFile,
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 import Database from "better-sqlite3";
-import type { FileTableColumn } from "../db/repositories/conversation-files.js";
+import type {
+  ConversationFileSummary,
+  FileTableColumn,
+} from "../db/repositories/conversation-files.js";
+import type { WorkbookStructureProfile } from "./file-import.js";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -18,6 +33,20 @@ export function assertValidConversationId(conversationId: string): string {
   return conversationId;
 }
 
+export function assertValidFileId(fileId: string): string {
+  if (!UUID_RE.test(fileId)) {
+    throw new Error(`非法的文件 ID: ${fileId}`);
+  }
+  return fileId;
+}
+
+function assertValidFileType(fileType: string): "xlsx" | "csv" {
+  if (fileType !== "xlsx" && fileType !== "csv") {
+    throw new Error(`非法的文件类型: ${fileType}`);
+  }
+  return fileType;
+}
+
 export function resolveConversationFileDir(dataDir: string, conversationId: string): string {
   assertValidConversationId(conversationId);
   const filesRoot = path.resolve(dataDir, "files");
@@ -30,6 +59,163 @@ export function resolveConversationFileDir(dataDir: string, conversationId: stri
 
 export function resolveConversationSqlitePath(dataDir: string, conversationId: string): string {
   return path.join(resolveConversationFileDir(dataDir, conversationId), "data.sqlite");
+}
+
+export function resolveConversationRawDir(dataDir: string, conversationId: string): string {
+  const baseDir = resolveConversationFileDir(dataDir, conversationId);
+  const rawDir = path.resolve(baseDir, "raw");
+  if (!rawDir.startsWith(baseDir + path.sep)) {
+    throw new Error("文件路径越界");
+  }
+  return rawDir;
+}
+
+export function resolveConversationRawFilePath(
+  dataDir: string,
+  conversationId: string,
+  fileId: string,
+  fileType: "xlsx" | "csv",
+): string {
+  const validId = assertValidFileId(fileId);
+  const validExt = assertValidFileType(fileType);
+  const rawDir = resolveConversationRawDir(dataDir, conversationId);
+  const target = path.resolve(rawDir, `${validId}.${validExt}`);
+  if (!target.startsWith(rawDir + path.sep)) {
+    throw new Error("文件路径越界");
+  }
+  return target;
+}
+
+export function resolveConversationRawProfilePath(
+  dataDir: string,
+  conversationId: string,
+  fileId: string,
+): string {
+  const validId = assertValidFileId(fileId);
+  const rawDir = resolveConversationRawDir(dataDir, conversationId);
+  const target = path.resolve(rawDir, `${validId}.profile.json`);
+  if (!target.startsWith(rawDir + path.sep)) {
+    throw new Error("文件路径越界");
+  }
+  return target;
+}
+
+async function atomicWriteBytes(filePath: string, data: Buffer | string): Promise<void> {
+  await mkdir(path.dirname(filePath), { recursive: true });
+  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  try {
+    await writeFile(tmpPath, data);
+    await rename(tmpPath, filePath);
+  } catch (error) {
+    await rm(tmpPath, { force: true }).catch(() => undefined);
+    throw error;
+  }
+}
+
+export async function writeConversationRawFile(input: {
+  dataDir: string;
+  conversationId: string;
+  fileId: string;
+  fileType: "xlsx" | "csv";
+  buffer: Buffer;
+  profile: WorkbookStructureProfile;
+}): Promise<void> {
+  const rawPath = resolveConversationRawFilePath(
+    input.dataDir,
+    input.conversationId,
+    input.fileId,
+    input.fileType,
+  );
+  const profilePath = resolveConversationRawProfilePath(
+    input.dataDir,
+    input.conversationId,
+    input.fileId,
+  );
+  await atomicWriteBytes(rawPath, input.buffer);
+  await atomicWriteBytes(profilePath, JSON.stringify(input.profile));
+}
+
+export async function readConversationRawFile(
+  dataDir: string,
+  conversationId: string,
+  fileId: string,
+  fileType: "xlsx" | "csv",
+): Promise<Buffer | null> {
+  try {
+    const rawPath = resolveConversationRawFilePath(dataDir, conversationId, fileId, fileType);
+    return await readFile(rawPath);
+  } catch {
+    return null;
+  }
+}
+
+export async function readConversationRawProfile(
+  dataDir: string,
+  conversationId: string,
+  fileId: string,
+): Promise<WorkbookStructureProfile | null> {
+  try {
+    const profilePath = resolveConversationRawProfilePath(dataDir, conversationId, fileId);
+    const raw = await readFile(profilePath, "utf8");
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    return parsed as WorkbookStructureProfile;
+  } catch {
+    return null;
+  }
+}
+
+export async function conversationRawFileExists(
+  dataDir: string,
+  conversationId: string,
+  fileId: string,
+  fileType: "xlsx" | "csv",
+): Promise<boolean> {
+  try {
+    const rawPath = resolveConversationRawFilePath(dataDir, conversationId, fileId, fileType);
+    await access(rawPath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function removeConversationRawFile(
+  dataDir: string,
+  conversationId: string,
+  fileId: string,
+  fileType: "xlsx" | "csv",
+): Promise<void> {
+  const rawPath = resolveConversationRawFilePath(dataDir, conversationId, fileId, fileType);
+  const profilePath = resolveConversationRawProfilePath(dataDir, conversationId, fileId);
+  await Promise.all([
+    rm(rawPath, { force: true, maxRetries: 3, retryDelay: 50 }).catch(() => undefined),
+    rm(profilePath, { force: true, maxRetries: 3, retryDelay: 50 }).catch(() => undefined),
+  ]);
+}
+
+export async function enrichConversationFileSummaries(
+  dataDir: string,
+  files: ConversationFileSummary[],
+): Promise<ConversationFileSummary[]> {
+  return Promise.all(
+    files.map(async (file) => {
+      const [hasRawFile, profile] = await Promise.all([
+        conversationRawFileExists(dataDir, file.conversationId, file.id, file.fileType),
+        readConversationRawProfile(dataDir, file.conversationId, file.id),
+      ]);
+      return {
+        ...file,
+        hasRawFile,
+        ...(profile
+          ? {
+              complexity: profile.complexity,
+              complexityReasons: profile.complexityReasons,
+            }
+          : {}),
+      };
+    }),
+  );
 }
 
 export function quoteSqliteIdent(ident: string): string {
@@ -155,12 +341,28 @@ export async function conversationFileBytes(
   conversationId: string,
 ): Promise<number> {
   if (!UUID_RE.test(conversationId)) return 0;
+  let total = 0;
   try {
     const sqlitePath = resolveConversationSqlitePath(dataDir, conversationId);
-    return (await stat(sqlitePath)).size;
+    total += (await stat(sqlitePath)).size;
   } catch {
-    return 0;
+    // ignore missing sqlite
   }
+  try {
+    const rawDir = resolveConversationRawDir(dataDir, conversationId);
+    const entries = await readdir(rawDir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (!entry.isFile()) continue;
+      try {
+        total += (await stat(path.join(rawDir, entry.name))).size;
+      } catch {
+        // ignore disappearing files
+      }
+    }
+  } catch {
+    // ignore missing raw dir
+  }
+  return total;
 }
 
 export async function sqliteFileExists(sqlitePath: string): Promise<boolean> {
@@ -186,6 +388,143 @@ export function resolveDatasetDir(dataDir: string, datasetId: string): string {
 
 export function resolveDatasetSqlitePath(dataDir: string, datasetId: string): string {
   return path.join(resolveDatasetDir(dataDir, datasetId), "data.sqlite");
+}
+
+export function resolveDatasetRawDir(dataDir: string, datasetId: string): string {
+  const baseDir = resolveDatasetDir(dataDir, datasetId);
+  const rawDir = path.resolve(baseDir, "raw");
+  if (!rawDir.startsWith(baseDir + path.sep)) {
+    throw new Error("文件路径越界");
+  }
+  return rawDir;
+}
+
+interface DatasetRawIndexItem {
+  fileId: string;
+  fileName: string;
+  fileType: "xlsx" | "csv";
+  sizeBytes: number;
+  hasProfile: boolean;
+}
+
+export async function copyConversationRawFilesToDataset(input: {
+  dataDir: string;
+  conversationId: string;
+  datasetId: string;
+  files: Array<{ id: string; fileName: string; fileType: "xlsx" | "csv"; sizeBytes: number }>;
+}): Promise<void> {
+  const datasetRawDir = resolveDatasetRawDir(input.dataDir, input.datasetId);
+  const indexItems: DatasetRawIndexItem[] = [];
+
+  for (const file of input.files) {
+    const validId = assertValidFileId(file.id);
+    const validExt = assertValidFileType(file.fileType);
+    const srcRaw = resolveConversationRawFilePath(
+      input.dataDir,
+      input.conversationId,
+      validId,
+      validExt,
+    );
+    if (!(await sqliteFileExists(srcRaw))) continue;
+    await mkdir(datasetRawDir, { recursive: true });
+    const destRaw = path.join(datasetRawDir, `${validId}.${validExt}`);
+    await copyFile(srcRaw, destRaw);
+
+    const srcProfile = resolveConversationRawProfilePath(
+      input.dataDir,
+      input.conversationId,
+      validId,
+    );
+    let hasProfile = false;
+    if (await sqliteFileExists(srcProfile)) {
+      await copyFile(srcProfile, path.join(datasetRawDir, `${validId}.profile.json`));
+      hasProfile = true;
+    }
+    indexItems.push({
+      fileId: validId,
+      fileName: file.fileName,
+      fileType: validExt,
+      sizeBytes: file.sizeBytes,
+      hasProfile,
+    });
+  }
+
+  if (indexItems.length > 0) {
+    await atomicWriteBytes(path.join(datasetRawDir, "index.json"), JSON.stringify(indexItems));
+  }
+}
+
+export async function copyDatasetRawFilesToConversation(input: {
+  dataDir: string;
+  datasetId: string;
+  conversationId: string;
+  primaryFileId: string;
+}): Promise<{
+  primaryHasRaw: boolean;
+  extraFiles: Array<{ fileId: string; fileName: string; fileType: "xlsx" | "csv"; sizeBytes: number }>;
+}> {
+  const datasetRawDir = resolveDatasetRawDir(input.dataDir, input.datasetId);
+  const indexPath = path.join(datasetRawDir, "index.json");
+  let indexItems: DatasetRawIndexItem[];
+  try {
+    const raw = await readFile(indexPath, "utf8");
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return { primaryHasRaw: false, extraFiles: [] };
+    indexItems = parsed as DatasetRawIndexItem[];
+  } catch {
+    return { primaryHasRaw: false, extraFiles: [] };
+  }
+
+  let primaryHasRaw = false;
+  const extraFiles: Array<{
+    fileId: string;
+    fileName: string;
+    fileType: "xlsx" | "csv";
+    sizeBytes: number;
+  }> = [];
+
+  for (let i = 0; i < indexItems.length; i += 1) {
+    const item = indexItems[i];
+    if (!item || !UUID_RE.test(item.fileId)) continue;
+    if (item.fileType !== "xlsx" && item.fileType !== "csv") continue;
+    const srcRaw = path.join(datasetRawDir, `${item.fileId}.${item.fileType}`);
+    if (!(await sqliteFileExists(srcRaw))) continue;
+
+    const targetFileId = i === 0 ? assertValidFileId(input.primaryFileId) : randomUUID();
+    const destRaw = resolveConversationRawFilePath(
+      input.dataDir,
+      input.conversationId,
+      targetFileId,
+      item.fileType,
+    );
+    await mkdir(path.dirname(destRaw), { recursive: true });
+    await copyFile(srcRaw, destRaw);
+
+    if (item.hasProfile) {
+      const srcProfile = path.join(datasetRawDir, `${item.fileId}.profile.json`);
+      if (await sqliteFileExists(srcProfile)) {
+        const destProfile = resolveConversationRawProfilePath(
+          input.dataDir,
+          input.conversationId,
+          targetFileId,
+        );
+        await copyFile(srcProfile, destProfile);
+      }
+    }
+
+    if (i === 0) {
+      primaryHasRaw = true;
+    } else {
+      extraFiles.push({
+        fileId: targetFileId,
+        fileName: item.fileName,
+        fileType: item.fileType,
+        sizeBytes: item.sizeBytes,
+      });
+    }
+  }
+
+  return { primaryHasRaw, extraFiles };
 }
 
 /** Atomically copy a SQLite database file to a new destination path. */

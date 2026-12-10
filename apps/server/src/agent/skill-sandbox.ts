@@ -11,6 +11,14 @@ export interface SandboxInputDataset {
   jsonl: string;
 }
 
+export interface SandboxInputRawFile {
+  alias: string;
+  originalFileName: string;
+  fileType: "xlsx" | "csv";
+  sizeBytes: number;
+  dataBase64: string;
+}
+
 export interface SandboxOutputImage {
   filename: string;
   title: string;
@@ -24,6 +32,7 @@ export interface SandboxOutputImage {
 export interface SandboxExecuteRequest {
   scriptCode: string;
   inputs: SandboxInputDataset[];
+  rawFiles?: SandboxInputRawFile[];
   params: Record<string, unknown>;
   timeoutMs: number;
   maxOutputBytes: number;

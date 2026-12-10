@@ -87,7 +87,15 @@ export function createRunSkillScriptTool(
       const rawScript = (params.script ?? "").trim();
       const inputItems = params.inputs ?? [];
       const inputArtifactIds = inputItems
-        .map((item) => item.artifactId ?? (item.attachmentId ? `${item.attachmentId}:${item.tableId ?? "table_1"}` : ""))
+        .map(
+          (item) =>
+            item.artifactId ??
+            (item.fileId
+              ? `file:${item.fileId}`
+              : item.attachmentId
+                ? `${item.attachmentId}:${item.tableId ?? "table_1"}`
+                : ""),
+        )
         .filter(Boolean);
 
       const writeAudit = (
@@ -258,6 +266,7 @@ export function createRunSkillScriptTool(
           {
             scriptCode,
             inputs: prepared.datasets,
+            ...(prepared.rawFiles.length > 0 ? { rawFiles: prepared.rawFiles } : {}),
             params: scriptParams,
             timeoutMs,
             maxOutputBytes,

@@ -264,6 +264,9 @@ export interface ConversationFileSummary {
   tableCount: number;
   rowCount: number;
   createdAt: number;
+  hasRawFile?: boolean;
+  complexity?: "standard" | "complex";
+  complexityReasons?: string[];
 }
 
 export interface ConversationFileTableSummary {
@@ -293,6 +296,8 @@ export interface PreviewFileItem {
   detectedHeaderRow: number;
   tableCount: number;
   rowCount: number;
+  complexity?: "standard" | "complex";
+  complexityReasons?: string[];
   tables: PreviewFileTable[];
 }
 

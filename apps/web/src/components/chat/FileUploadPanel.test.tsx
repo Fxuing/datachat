@@ -183,4 +183,40 @@ describe("FileUploadPanel", () => {
     expect(screen.getByText("已选用数据集：Q4 销售数据集")).toBeInTheDocument();
     expect(screen.getByRole("cell", { name: "华东" })).toBeInTheDocument();
   });
+
+  it("shows a complex-report badge and hint when preview detects complex Excel structure", () => {
+    const complexPreview: FilePreviewResponse = {
+      ...samplePreview,
+      files: [
+        {
+          ...samplePreview.files[0]!,
+          fileName: "帆软报表.xlsx",
+          fileType: "xlsx",
+          complexity: "complex",
+          complexityReasons: ["存在多级/跨行跨列合并表头", "检测到 2 行疑似小计/合计行"],
+        },
+      ],
+    };
+    const file = new File(["xlsx"], "帆软报表.xlsx", {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    });
+
+    render(
+      <FileUploadPanel
+        files={[file]}
+        headerRows={[undefined]}
+        preview={complexPreview}
+        previewLoading={false}
+        previewError={null}
+        onAddFiles={vi.fn()}
+        onRemoveFile={vi.fn()}
+        onHeaderRowChange={vi.fn()}
+        onClearAll={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("复杂报表")).toBeInTheDocument();
+    expect(screen.getByText(/检测到复杂报表结构/)).toBeInTheDocument();
+    expect(screen.getByText(/存在多级\/跨行跨列合并表头/)).toBeInTheDocument();
+  });
 });

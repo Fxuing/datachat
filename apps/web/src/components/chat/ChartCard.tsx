@@ -442,7 +442,7 @@ export function ChartCard({
 
   return (
     <div
-      className={`overflow-hidden rounded-lg border border-line bg-surface ${className ?? ""}`}
+      className={`min-w-0 overflow-hidden rounded-lg border border-line bg-surface ${className ?? ""}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-subtle px-3 py-2">
         <div className="flex min-w-0 items-baseline gap-2">

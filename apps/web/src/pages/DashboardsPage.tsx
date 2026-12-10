@@ -758,7 +758,7 @@ export default function DashboardsPage() {
                       <div
                         key={card.id}
                         className={cn(
-                          "flex flex-col gap-1.5",
+                          "flex min-w-0 flex-col gap-1.5",
                           card.width === 2 && "lg:col-span-2",
                         )}
                       >
