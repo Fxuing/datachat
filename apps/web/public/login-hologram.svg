@@ -9,307 +9,452 @@
       <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
     </filter>
     <filter id="glow-chart" x="-40%" y="-40%" width="180%" height="180%">
-      <feGaussianBlur stdDeviation="1.6" result="blur"/>
+      <feGaussianBlur stdDeviation="1.5" result="blur"/>
       <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
     </filter>
     <filter id="glow-strong" x="-70%" y="-70%" width="240%" height="240%">
-      <feGaussianBlur stdDeviation="10" result="b1"/>
-      <feGaussianBlur stdDeviation="3" result="b2"/>
+      <feGaussianBlur stdDeviation="9.5" result="b1"/>
+      <feGaussianBlur stdDeviation="2.8" result="b2"/>
       <feMerge><feMergeNode in="b1"/><feMergeNode in="b2"/><feMergeNode in="SourceGraphic"/></feMerge>
     </filter>
     <filter id="blur-beam" x="-30%" y="-30%" width="160%" height="160%">
-      <feGaussianBlur stdDeviation="5.5"/>
+      <feGaussianBlur stdDeviation="6.0"/>
+    </filter>
+    <filter id="blur-reflect" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="4.5"/>
     </filter>
 
-    <!-- Brighter sapphire-steel metallic skirt matching the reference lighting -->
+    <!-- Soft obsidian-cyan-violet ambient aura -->
+    <radialGradient id="screen-aura" cx="50%" cy="46%" r="48%">
+      <stop offset="0%" stop-color="#38b6ff" stop-opacity="0.26"/>
+      <stop offset="48%" stop-color="#6366f1" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#0b1f5e" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Smooth sculpted metallic pedestal gradient (no harsh stripes) -->
     <linearGradient id="metal-skirt" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#0b1b4a"/>
-      <stop offset="10%" stop-color="#1e499e"/>
-      <stop offset="22%" stop-color="#87c2ff"/>
-      <stop offset="32%" stop-color="#2b64c7"/>
-      <stop offset="48%" stop-color="#112966"/>
-      <stop offset="68%" stop-color="#2557b8"/>
-      <stop offset="80%" stop-color="#75b5ff"/>
-      <stop offset="90%" stop-color="#1c4494"/>
-      <stop offset="100%" stop-color="#091740"/>
+      <stop offset="0%" stop-color="#040b24"/>
+      <stop offset="9%" stop-color="#112b6e"/>
+      <stop offset="19%" stop-color="#58b4ff"/>
+      <stop offset="23%" stop-color="#dcf5ff"/>
+      <stop offset="29%" stop-color="#2255be"/>
+      <stop offset="43%" stop-color="#0b1e54"/>
+      <stop offset="52%" stop-color="#061133"/>
+      <stop offset="65%" stop-color="#163b91"/>
+      <stop offset="77%" stop-color="#75c4ff"/>
+      <stop offset="82%" stop-color="#d4f2ff"/>
+      <stop offset="88%" stop-color="#2354bc"/>
+      <stop offset="95%" stop-color="#0e2666"/>
+      <stop offset="100%" stop-color="#040b24"/>
     </linearGradient>
 
     <linearGradient id="metal-top" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#3a6fd1"/>
-      <stop offset="45%" stop-color="#142d6e"/>
-      <stop offset="80%" stop-color="#2959b8"/>
-      <stop offset="100%" stop-color="#0c1d4f"/>
+      <stop offset="0%" stop-color="#2b61c9"/>
+      <stop offset="35%" stop-color="#0f2461"/>
+      <stop offset="72%" stop-color="#1f4aa6"/>
+      <stop offset="100%" stop-color="#09153d"/>
     </linearGradient>
 
-    <linearGradient id="rim-cyan" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#3282e8" stop-opacity="0.45"/>
-      <stop offset="22%" stop-color="#76ecff" stop-opacity="0.95"/>
-      <stop offset="50%" stop-color="#effeff" stop-opacity="1"/>
-      <stop offset="78%" stop-color="#76ecff" stop-opacity="0.95"/>
-      <stop offset="100%" stop-color="#3282e8" stop-opacity="0.45"/>
+    <linearGradient id="rim-prism" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#3898ff" stop-opacity="0.45"/>
+      <stop offset="24%" stop-color="#7ef0ff" stop-opacity="0.96"/>
+      <stop offset="50%" stop-color="#f2feff" stop-opacity="1"/>
+      <stop offset="76%" stop-color="#a78bfa" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#4f46e5" stop-opacity="0.45"/>
+    </linearGradient>
+
+    <linearGradient id="violet-trim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#60a5fa" stop-opacity="0.72"/>
+      <stop offset="50%" stop-color="#a78bfa" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#c084fc" stop-opacity="0.75"/>
+    </linearGradient>
+
+    <linearGradient id="reflect-soft" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#6ce4ff" stop-opacity="0.38"/>
+      <stop offset="48%" stop-color="#4f6ef7" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#091640" stop-opacity="0"/>
     </linearGradient>
 
     <radialGradient id="emitter-core" cx="50%" cy="50%" r="50%">
       <stop offset="0%" stop-color="#ffffff" stop-opacity="1"/>
-      <stop offset="28%" stop-color="#a8f7ff" stop-opacity="0.96"/>
-      <stop offset="65%" stop-color="#28a8ff" stop-opacity="0.68"/>
-      <stop offset="100%" stop-color="#0d47d9" stop-opacity="0"/>
+      <stop offset="28%" stop-color="#b4f9ff" stop-opacity="0.98"/>
+      <stop offset="65%" stop-color="#38b6ff" stop-opacity="0.74"/>
+      <stop offset="100%" stop-color="#4f46e5" stop-opacity="0"/>
     </radialGradient>
 
     <radialGradient id="floor-halo" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#4be0ff" stop-opacity="0.56"/>
-      <stop offset="50%" stop-color="#2178ff" stop-opacity="0.24"/>
-      <stop offset="100%" stop-color="#0d2a80" stop-opacity="0"/>
+      <stop offset="0%" stop-color="#58d2ff" stop-opacity="0.46"/>
+      <stop offset="52%" stop-color="#4f6ef7" stop-opacity="0.2"/>
+      <stop offset="100%" stop-color="#0b1f5e" stop-opacity="0"/>
     </radialGradient>
 
     <linearGradient id="beam-cone" x1="50%" y1="100%" x2="50%" y2="0%">
-      <stop offset="0%" stop-color="#a6f6ff" stop-opacity="0.88"/>
-      <stop offset="32%" stop-color="#38c0ff" stop-opacity="0.42"/>
-      <stop offset="80%" stop-color="#1d78ff" stop-opacity="0.08"/>
-      <stop offset="100%" stop-color="#1d78ff" stop-opacity="0"/>
+      <stop offset="0%" stop-color="#b8f8ff" stop-opacity="0.88"/>
+      <stop offset="32%" stop-color="#4acbff" stop-opacity="0.42"/>
+      <stop offset="76%" stop-color="#6366f1" stop-opacity="0.09"/>
+      <stop offset="100%" stop-color="#6366f1" stop-opacity="0"/>
     </linearGradient>
 
     <linearGradient id="beam-ray" x1="50%" y1="100%" x2="50%" y2="0%">
-      <stop offset="0%" stop-color="#defcff" stop-opacity="0.72"/>
-      <stop offset="60%" stop-color="#48c9ff" stop-opacity="0.20"/>
-      <stop offset="100%" stop-color="#48c9ff" stop-opacity="0"/>
+      <stop offset="0%" stop-color="#ecfeff" stop-opacity="0.72"/>
+      <stop offset="58%" stop-color="#58d2ff" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#58d2ff" stop-opacity="0"/>
     </linearGradient>
 
-    <linearGradient id="glass-main" x1="0%" y1="10%" x2="100%" y2="90%">
-      <stop offset="0%" stop-color="#2e92ff" stop-opacity="0.20"/>
-      <stop offset="50%" stop-color="#1552cc" stop-opacity="0.16"/>
-      <stop offset="100%" stop-color="#46d2ff" stop-opacity="0.26"/>
+    <!-- Jewel-like obsidian-sapphire frosted glass body -->
+    <linearGradient id="glass-main" x1="8%" y1="6%" x2="94%" y2="94%">
+      <stop offset="0%" stop-color="#07143b" stop-opacity="0.84"/>
+      <stop offset="40%" stop-color="#0e2970" stop-opacity="0.76"/>
+      <stop offset="76%" stop-color="#1b52b8" stop-opacity="0.68"/>
+      <stop offset="100%" stop-color="#38b6ff" stop-opacity="0.58"/>
     </linearGradient>
 
-    <!-- Diagonal glass reflection sheen + bottom projector light bloom -->
-    <linearGradient id="glass-sheen" x1="15%" y1="0%" x2="85%" y2="100%">
-      <stop offset="0%" stop-color="#ccf9ff" stop-opacity="0.14"/>
+    <linearGradient id="glass-sheen" x1="10%" y1="0%" x2="90%" y2="100%">
+      <stop offset="0%" stop-color="#d8fcff" stop-opacity="0.14"/>
       <stop offset="32%" stop-color="#6ce4ff" stop-opacity="0.02"/>
-      <stop offset="68%" stop-color="#53d6ff" stop-opacity="0.04"/>
+      <stop offset="68%" stop-color="#a78bfa" stop-opacity="0.05"/>
       <stop offset="100%" stop-color="#c4f8ff" stop-opacity="0.18"/>
     </linearGradient>
 
-    <radialGradient id="bottom-bloom" cx="50%" cy="100%" r="58%">
-      <stop offset="0%" stop-color="#a8f7ff" stop-opacity="0.42"/>
-      <stop offset="45%" stop-color="#3bc8ff" stop-opacity="0.16"/>
+    <radialGradient id="bottom-bloom" cx="50%" cy="100%" r="54%">
+      <stop offset="0%" stop-color="#b4f9ff" stop-opacity="0.4"/>
+      <stop offset="46%" stop-color="#3cc8ff" stop-opacity="0.15"/>
       <stop offset="100%" stop-color="#1966eb" stop-opacity="0"/>
     </radialGradient>
 
     <radialGradient id="node-halo" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.95"/>
-      <stop offset="35%" stop-color="#7ef0ff" stop-opacity="0.65"/>
-      <stop offset="100%" stop-color="#299eff" stop-opacity="0"/>
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.98"/>
+      <stop offset="35%" stop-color="#7ef0ff" stop-opacity="0.66"/>
+      <stop offset="100%" stop-color="#6366f1" stop-opacity="0"/>
     </radialGradient>
 
     <linearGradient id="glass-sub" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#4fd5ff" stop-opacity="0.22"/>
-      <stop offset="55%" stop-color="#1a57d4" stop-opacity="0.15"/>
-      <stop offset="100%" stop-color="#7beeff" stop-opacity="0.28"/>
+      <stop offset="0%" stop-color="#091b52" stop-opacity="0.82"/>
+      <stop offset="60%" stop-color="#12388f" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#2c7be5" stop-opacity="0.56"/>
     </linearGradient>
 
-    <linearGradient id="card-sheen" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#8ef2ff" stop-opacity="0.24"/>
-      <stop offset="55%" stop-color="#2880f2" stop-opacity="0.16"/>
-      <stop offset="100%" stop-color="#b8f8ff" stop-opacity="0.28"/>
+    <linearGradient id="bento-card" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#05133d" stop-opacity="0.72"/>
+      <stop offset="65%" stop-color="#0b2569" stop-opacity="0.64"/>
+      <stop offset="100%" stop-color="#1b4ca8" stop-opacity="0.52"/>
     </linearGradient>
 
-    <linearGradient id="glass-border" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#aef5ff" stop-opacity="0.82"/>
-      <stop offset="40%" stop-color="#4ab8ff" stop-opacity="0.48"/>
-      <stop offset="75%" stop-color="#3a9bff" stop-opacity="0.45"/>
-      <stop offset="100%" stop-color="#9cf3ff" stop-opacity="0.85"/>
+    <linearGradient id="glass-border-prism" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#bef7ff" stop-opacity="0.9"/>
+      <stop offset="38%" stop-color="#58d2ff" stop-opacity="0.58"/>
+      <stop offset="72%" stop-color="#988cff" stop-opacity="0.62"/>
+      <stop offset="100%" stop-color="#c4f8ff" stop-opacity="0.9"/>
     </linearGradient>
 
-    <!-- Filled 3D glass side-bevel gradient (smooth specular slab thickness) -->
     <linearGradient id="bevel-slab" x1="0%" y1="0%" x2="0%" y2="100%">
       <stop offset="0%" stop-color="#ffffff" stop-opacity="0.92"/>
-      <stop offset="28%" stop-color="#9ff4ff" stop-opacity="0.65"/>
-      <stop offset="72%" stop-color="#4dc7ff" stop-opacity="0.45"/>
-      <stop offset="100%" stop-color="#b8f6ff" stop-opacity="0.78"/>
+      <stop offset="32%" stop-color="#9ff4ff" stop-opacity="0.68"/>
+      <stop offset="72%" stop-color="#988cff" stop-opacity="0.48"/>
+      <stop offset="100%" stop-color="#c6f8ff" stop-opacity="0.8"/>
     </linearGradient>
 
-    <linearGradient id="area-fill" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#69ecff" stop-opacity="0.52"/>
-      <stop offset="55%" stop-color="#2ea6ff" stop-opacity="0.20"/>
-      <stop offset="100%" stop-color="#1657db" stop-opacity="0.02"/>
+    <linearGradient id="aurora-area" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#58d2ff" stop-opacity="0.52"/>
+      <stop offset="48%" stop-color="#6366f1" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#0c2678" stop-opacity="0.02"/>
     </linearGradient>
 
-    <linearGradient id="bar-fill" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#ecfeff" stop-opacity="0.98"/>
-      <stop offset="28%" stop-color="#85ebff" stop-opacity="0.88"/>
-      <stop offset="70%" stop-color="#3caeff" stop-opacity="0.58"/>
-      <stop offset="100%" stop-color="#1d64ea" stop-opacity="0.28"/>
+    <linearGradient id="spline-prism" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#58d2ff"/>
+      <stop offset="55%" stop-color="#94e6ff"/>
+      <stop offset="100%" stop-color="#c4b5fd"/>
     </linearGradient>
 
-    <linearGradient id="cube-a" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#a8f5ff" stop-opacity="0.52"/>
-      <stop offset="100%" stop-color="#2c7dff" stop-opacity="0.16"/>
+    <linearGradient id="token-violet" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#58d2ff"/>
+      <stop offset="50%" stop-color="#75beff"/>
+      <stop offset="100%" stop-color="#a78bfa"/>
     </linearGradient>
-    <linearGradient id="cube-b" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#5fd6ff" stop-opacity="0.36"/>
-      <stop offset="100%" stop-color="#1547b8" stop-opacity="0.14"/>
+
+    <linearGradient id="bar-front" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ecfeff" stop-opacity="0.96"/>
+      <stop offset="28%" stop-color="#78e8ff" stop-opacity="0.88"/>
+      <stop offset="72%" stop-color="#3b82f6" stop-opacity="0.7"/>
+      <stop offset="100%" stop-color="#1e3a8a" stop-opacity="0.48"/>
+    </linearGradient>
+
+    <linearGradient id="bar-hero" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.98"/>
+      <stop offset="22%" stop-color="#c4b5fd" stop-opacity="0.92"/>
+      <stop offset="60%" stop-color="#58d2ff" stop-opacity="0.82"/>
+      <stop offset="100%" stop-color="#312e81" stop-opacity="0.52"/>
+    </linearGradient>
+
+    <linearGradient id="bar-side" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#60a5fa" stop-opacity="0.62"/>
+      <stop offset="100%" stop-color="#172554" stop-opacity="0.42"/>
+    </linearGradient>
+
+    <linearGradient id="orbit-prism" x1="0%" y1="50%" x2="100%" y2="50%">
+      <stop offset="0%" stop-color="#58d2ff" stop-opacity="0"/>
+      <stop offset="22%" stop-color="#6ae4ff" stop-opacity="0.88"/>
+      <stop offset="52%" stop-color="#e8feff" stop-opacity="0.98"/>
+      <stop offset="80%" stop-color="#a78bfa" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#6366f1" stop-opacity="0"/>
+    </linearGradient>
+
+    <linearGradient id="cube-top" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#e4fdff" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#75beff" stop-opacity="0.32"/>
+    </linearGradient>
+    <linearGradient id="cube-left" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#7ce4ff" stop-opacity="0.48"/>
+      <stop offset="100%" stop-color="#1e40af" stop-opacity="0.26"/>
+    </linearGradient>
+    <linearGradient id="cube-right" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#4f46e5" stop-opacity="0.42"/>
+      <stop offset="100%" stop-color="#0f172a" stop-opacity="0.3"/>
     </linearGradient>
   </defs>
 
   <style>
-    .holo-float { animation: holoFloat 4.6s ease-in-out infinite; }
-    .holo-float-alt { animation: holoFloatAlt 4.2s ease-in-out infinite; }
-    .holo-float-slow { animation: holoFloatSlow 5.8s ease-in-out infinite; }
-    .beam-pulse { animation: beamPulse 3.4s ease-in-out infinite; }
-    .line-flow { stroke-dasharray: 22 120; animation: dashFlow 2.6s linear infinite; }
+    .holo-float { animation: holoFloat 4.8s ease-in-out infinite; }
+    .holo-float-alt { animation: holoFloatAlt 4.4s ease-in-out infinite; }
+    .holo-float-slow { animation: holoFloatSlow 6.0s ease-in-out infinite; }
+    .beam-pulse { animation: beamPulse 3.6s ease-in-out infinite; }
+    .beacon-pulse { animation: beaconPulse 2.8s ease-in-out infinite; }
+    .line-flow { stroke-dasharray: 26 140; animation: dashFlow 2.8s linear infinite; }
+    .orbit-flow { stroke-dasharray: 46 220; animation: orbitFlow 4.4s linear infinite; }
     @keyframes holoFloat { 0%, 100% { transform: translateY(0px); } 50% { transform: translateY(-4px); } }
     @keyframes holoFloatAlt { 0%, 100% { transform: translateY(-2px); } 50% { transform: translateY(3px); } }
     @keyframes holoFloatSlow { 0%, 100% { transform: translateY(0px); } 50% { transform: translateY(-2.5px); } }
-    @keyframes beamPulse { 0%, 100% { opacity: 0.86; } 50% { opacity: 1; } }
-    @keyframes dashFlow { 0% { stroke-dashoffset: 142; } 100% { stroke-dashoffset: 0; } }
+    @keyframes beamPulse { 0%, 100% { opacity: 0.85; } 50% { opacity: 1; } }
+    @keyframes beaconPulse { 0%, 100% { opacity: 0.72; } 50% { opacity: 1; } }
+    @keyframes dashFlow { 0% { stroke-dashoffset: 166; } 100% { stroke-dashoffset: 0; } }
+    @keyframes orbitFlow { 0% { stroke-dashoffset: 266; } 100% { stroke-dashoffset: 0; } }
     @media (prefers-reduced-motion: reduce) {
-      .holo-float, .holo-float-alt, .holo-float-slow, .beam-pulse, .line-flow {
+      .holo-float, .holo-float-alt, .holo-float-slow, .beam-pulse, .beacon-pulse, .line-flow, .orbit-flow {
         animation: none;
       }
     }
   </style>
 
-  <!-- 1. METALLIC PROJECTOR PEDESTAL (centered at 220, 314) -->
+  <!-- 0. AMBIENT AURA -->
+  <ellipse cx="220" cy="144" rx="184" ry="122" fill="url(#screen-aura)"/>
+
+  <!-- 1. BACK PRISMATIC ORBITAL RIBBON -->
+  <g id="orbital-ring-back">
+    <path d="M 278 46 C 366 32, 418 58, 370 112 C 358 125, 344 134, 334 140" stroke="#60a5fa" stroke-width="3.6" stroke-opacity="0.28" filter="url(#glow-soft)"/>
+    <path d="M 278 46 C 366 32, 418 58, 370 112 C 358 125, 344 134, 334 140" stroke="url(#orbit-prism)" stroke-width="1.35" stroke-linecap="round"/>
+    <path d="M 278 46 C 366 32, 418 58, 370 112 C 358 125, 344 134, 334 140" class="orbit-flow" stroke="#ffffff" stroke-width="1.45" stroke-linecap="round" opacity="0.78"/>
+    <circle cx="384" cy="78" r="5.5" fill="url(#node-halo)" opacity="0.85"/>
+    <path d="M 384 72.5 L 384.8 77.2 L 389.5 78 L 384.8 78.8 L 384 83.5 L 383.2 78.8 L 378.5 78 L 383.2 77.2 Z" fill="#ffffff" fill-opacity="0.9"/>
+  </g>
+
+  <!-- 2. SOFT WET-FLOOR REFLECTION & STAGE RINGS -->
+  <g id="floor-reflection">
+    <g filter="url(#blur-reflect)">
+      <ellipse cx="142" cy="334" rx="28" ry="15" fill="url(#reflect-soft)"/>
+      <ellipse cx="220" cy="335" rx="58" ry="14" fill="url(#reflect-soft)" opacity="0.5"/>
+      <ellipse cx="298" cy="334" rx="28" ry="15" fill="url(#reflect-soft)"/>
+    </g>
+    <ellipse cx="220" cy="318" rx="190" ry="26" fill="url(#floor-halo)"/>
+    <ellipse cx="220" cy="316.5" rx="170" ry="22" stroke="#62e3ff" stroke-opacity="0.44" stroke-width="1.15"/>
+    <ellipse cx="220" cy="317" rx="150" ry="18" stroke="#a5b4fc" stroke-opacity="0.3" stroke-width="0.85"/>
+    <path d="M 56 322 A 170 22 0 0 0 80 329" stroke="#a78bfa" stroke-width="1.6" stroke-linecap="round" stroke-opacity="0.7" filter="url(#glow-rim)"/>
+    <path d="M 358 329 A 170 22 0 0 0 382 322" stroke="#58d2ff" stroke-width="1.6" stroke-linecap="round" stroke-opacity="0.7" filter="url(#glow-rim)"/>
+  </g>
+
+  <!-- 3. SCULPTED METALLIC PROJECTOR PEDESTAL (centered at 220, 314) -->
   <g id="projector-base">
-    <ellipse cx="220" cy="318" rx="196" ry="29" fill="url(#floor-halo)"/>
-    <ellipse cx="220" cy="316" rx="170" ry="22.5" stroke="#62e3ff" stroke-opacity="0.45" stroke-width="1.2"/>
-    <ellipse cx="220" cy="316.5" rx="150" ry="18.5" stroke="#9cf5ff" stroke-opacity="0.28" stroke-width="0.9"/>
+    <path d="M 80 301 L 80 314 A 140 18 0 0 0 360 314 L 360 301 Z" fill="url(#metal-skirt)"/>
+    <path d="M 80 314 A 140 18 0 0 0 360 314" stroke="#040b24" stroke-width="2" stroke-opacity="0.6"/>
+    <path d="M 80 314 A 140 18 0 0 0 360 314" stroke="url(#rim-prism)" stroke-width="1.4" stroke-opacity="0.88"/>
 
-    <!-- Lower wide metallic cylinder skirt -->
-    <path d="M 78 301 L 78 314 A 142 18.5 0 0 0 362 314 L 362 301 Z" fill="url(#metal-skirt)"/>
-    <path d="M 78 314 A 142 18.5 0 0 0 362 314" stroke="url(#rim-cyan)" stroke-width="1.4" stroke-opacity="0.82"/>
-    <path d="M 258 317.5 Q 278 316.2 296 314.0 L 296 323.5 Q 278 325.8 258 327.0 Z" fill="#0a1945" fill-opacity="0.86" stroke="#6e9eff" stroke-opacity="0.68" stroke-width="0.9" stroke-linejoin="round"/>
+    <!-- Subtle recessed status bay on right-front -->
+    <path d="M 256 316.6 Q 277 315.2 296 313.0 L 296 321.8 Q 277 324.2 256 325.5 Z" fill="#061133" fill-opacity="0.9" stroke="url(#violet-trim)" stroke-width="0.9" stroke-linejoin="round" filter="url(#glow-rim)"/>
 
-    <!-- Lower tier top bevel -->
-    <ellipse cx="220" cy="301" rx="142" ry="18.5" fill="url(#metal-top)" stroke="url(#rim-cyan)" stroke-width="1.3"/>
+    <ellipse cx="220" cy="301" rx="140" ry="18" fill="url(#metal-top)" stroke="url(#rim-prism)" stroke-width="1.3"/>
 
-    <!-- Upper tier cylinder skirt -->
-    <path d="M 102 293 L 102 300 A 118 15 0 0 0 338 300 L 338 293 Z" fill="url(#metal-skirt)"/>
-    <path d="M 102 300 A 118 15 0 0 0 338 300" stroke="#7ef0ff" stroke-width="1.1" stroke-opacity="0.85"/>
-    <ellipse cx="220" cy="293" rx="118" ry="15" fill="url(#metal-top)" stroke="url(#rim-cyan)" stroke-width="1.3"/>
+    <!-- Upper metallic tier -->
+    <path d="M 104 293 L 104 300 A 116 14.5 0 0 0 336 300 L 336 293 Z" fill="url(#metal-skirt)"/>
+    <path d="M 104 300 A 116 14.5 0 0 0 336 300" stroke="#85f1ff" stroke-width="1.1" stroke-opacity="0.84"/>
+    <ellipse cx="220" cy="293" rx="116" ry="14.5" fill="url(#metal-top)" stroke="url(#rim-prism)" stroke-width="1.3"/>
 
-    <!-- Recessed neon ring track -->
-    <ellipse cx="220" cy="292.5" rx="92" ry="11.5" fill="#091a45" stroke="#45c2ff" stroke-opacity="0.72" stroke-width="1"/>
-    <ellipse cx="220" cy="292" rx="82" ry="10" stroke="#85f0ff" stroke-width="1.5" filter="url(#glow-rim)" stroke-opacity="0.92"/>
+    <!-- Recessed prismatic emitter rings -->
+    <ellipse cx="220" cy="292.5" rx="90" ry="11.2" fill="#061338" stroke="#58d2ff" stroke-opacity="0.68" stroke-width="0.95"/>
+    <ellipse cx="220" cy="292" rx="80" ry="9.8" stroke="url(#rim-prism)" stroke-width="1.5" filter="url(#glow-rim)" stroke-opacity="0.94"/>
+    <ellipse cx="220" cy="291.5" rx="66" ry="8.2" stroke="#75beff" stroke-width="0.75" stroke-opacity="0.58"/>
 
-    <!-- Raised central emitter collar -->
+    <!-- Central emitter collar & plasma lens -->
     <path d="M 164 285 L 164 290 A 56 7.5 0 0 0 276 290 L 276 285 Z" fill="url(#metal-skirt)"/>
-    <ellipse cx="220" cy="285" rx="56" ry="7.5" fill="#103282" stroke="#a8f6ff" stroke-width="1.3"/>
-    <ellipse cx="220" cy="284.5" rx="44" ry="5.8" fill="url(#emitter-core)" filter="url(#glow-strong)"/>
+    <ellipse cx="220" cy="285" rx="56" ry="7.5" fill="#0d2a73" stroke="#bdf8ff" stroke-width="1.3"/>
+    <ellipse cx="220" cy="284.5" rx="45" ry="5.8" fill="url(#emitter-core)" filter="url(#glow-strong)"/>
     <ellipse cx="220" cy="284" rx="22" ry="2.8" fill="#ffffff" fill-opacity="0.98" filter="url(#glow-soft)"/>
   </g>
 
-  <!-- 2. VOLUMETRIC LIGHT CONE & DENSE UPWARD RAYS -->
+  <!-- 4. VOLUMETRIC PROJECTION FAN -->
   <g id="projection-beams" class="beam-pulse">
-    <polygon points="174,285 266,285 335,205 105,205" fill="url(#beam-cone)" filter="url(#blur-beam)"/>
-    <polygon points="188,285 252,285 292,225 148,225" fill="url(#beam-ray)"/>
-    <polygon points="190,284 196,284 148,215 140,215" fill="url(#beam-ray)" opacity="0.55"/>
-    <polygon points="203,284 209,284 185,205 178,205" fill="url(#beam-ray)" opacity="0.55"/>
-    <polygon points="217,284 223,284 223,195 217,195" fill="url(#beam-ray)" opacity="0.60"/>
-    <polygon points="231,284 237,284 260,205 252,205" fill="url(#beam-ray)" opacity="0.55"/>
-    <polygon points="244,284 250,284 296,215 288,215" fill="url(#beam-ray)" opacity="0.50"/>
+    <polygon points="172,285 268,285 338,196 102,196" fill="url(#beam-cone)" filter="url(#blur-beam)"/>
+    <polygon points="188,285 252,285 294,218 146,218" fill="url(#beam-ray)"/>
+    <polygon points="194,284 200,284 162,206 155,206" fill="url(#beam-ray)" opacity="0.55"/>
+    <polygon points="208,284 214,284 196,198 190,198" fill="url(#beam-ray)" opacity="0.62"/>
+    <polygon points="217,284 223,284 223,190 217,190" fill="url(#beam-ray)" opacity="0.68"/>
+    <polygon points="226,284 232,284 250,198 244,198" fill="url(#beam-ray)" opacity="0.62"/>
+    <polygon points="240,284 246,284 285,206 278,206" fill="url(#beam-ray)" opacity="0.55"/>
   </g>
 
-  <!-- 3. LEFT FLOATING SUB-PANEL (tucked cleanly behind-left of main screen) -->
-  <g id="left-panel" class="holo-float-alt">
-    <path d="M 21.43 119.34 L 75.96 108.78 Q 80.0 108.0 80.0 113.04 L 80.0 174.96 Q 80.0 180.0 75.96 180.39 L 21.43 185.67 Q 18.0 186.0 18.0 181.38 L 18.0 124.62 Q 18.0 120.0 21.43 119.34 Z" fill="url(#glass-sub)" stroke="url(#glass-border)" stroke-width="1.0"/>
-    <path d="M 75.96 108.78 Q 80.0 108.0 80.0 113.04 L 80.0 174.96 Q 80.0 180.0 75.96 180.39 L 78.44 180.19 Q 82.5 179.8 82.5 174.77 L 82.5 113.03 Q 82.5 108.0 78.44 108.77 Z" fill="url(#bevel-slab)" opacity="0.7"/>
-    <path d="M 27.22 138.28 L 55.16 133.69 L 55.16 137.86 L 27.22 142.3 Z" fill="#9df5ff" fill-opacity="0.45"/>
-    <path d="M 27.22 147.65 L 43.96 145.12 L 43.96 149.23 L 27.22 151.66 Z" fill="#64d2ff" fill-opacity="0.35"/>
-    <path d="M 27.22 159.69 L 69.33 154.06 L 69.33 159.74 L 27.22 165.04 Z" fill="#9df5ff" fill-opacity="0.68"/>
+  <!-- 5. LEFT SATELLITE CHIP (Sparkline Metric) -->
+  <g id="left-chip" class="holo-float-alt">
+    <path d="M 18.13 117.17 L 69.1 106.98 Q 74 106 74 110.42 L 74 169.58 Q 74 174 69.1 174.49 L 18.13 179.59 Q 14 180 14 175.97 L 14 122.03 Q 14 118 18.13 117.17 Z" fill="url(#glass-sub)" stroke="url(#glass-border-prism)" stroke-width="1.05"/>
+    <path d="M 69.1 106.98 Q 74 106 74 110.42 L 74 169.58 Q 74 174 69.1 174.49 L 71.6 174.39 Q 76.5 173.9 76.5 169.48 L 76.5 110.32 Q 76.5 105.9 71.6 106.88 Z" fill="url(#bevel-slab)" opacity="0.72"/>
+    <path d="M 71.6 106.88 Q 76.5 105.9 76.5 110.32 L 76.5 169.48 Q 76.5 173.9 71.6 174.39" stroke="#e4fcff" stroke-width="0.9" stroke-linecap="round"/>
+    <path d="M 21.75 150.35 L 22.96 149.23 L 24.63 147.59 L 26.63 145.68 L 28.81 143.77 L 31.04 142.12 L 33.18 141.01 L 35.21 140.72 L 37.25 141.08 L 39.34 141.73 L 41.51 142.28 L 43.79 142.36 L 46.23 141.56 L 49.05 139.54 L 52.29 136.53 L 55.67 132.99 L 58.89 129.41 L 61.65 126.29 L 63.63 124.14" stroke="#5eead4" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow-rim)" opacity="0.75"/>
+    <path d="M 21.75 150.35 L 22.96 149.23 L 24.63 147.59 L 26.63 145.68 L 28.81 143.77 L 31.04 142.12 L 33.18 141.01 L 35.21 140.72 L 37.25 141.08 L 39.34 141.73 L 41.51 142.28 L 43.79 142.36 L 46.23 141.56 L 49.05 139.54 L 52.29 136.53 L 55.67 132.99 L 58.89 129.41 L 61.65 126.29 L 63.63 124.14" stroke="#e6fffb" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="63.63" cy="124.14" r="4.2" fill="url(#node-halo)"/>
+    <circle cx="63.63" cy="124.14" r="1.5" fill="#ffffff"/>
+    <path d="M 23.16 158.95 L 52.03 155.14 Q 53.57 154.94 53.57 156.59 L 53.57 157.9 Q 53.57 159.55 52.03 159.75 L 23.16 163.36 Q 21.75 163.53 21.75 161.96 L 21.75 160.71 Q 21.75 159.14 23.16 158.95 Z" fill="#c4f8ff" fill-opacity="0.76"/>
+    <path d="M 23.16 166.5 L 39.93 164.49 Q 41.42 164.31 41.42 165.93 L 41.42 166.58 Q 41.42 168.19 39.93 168.36 L 23.16 170.28 Q 21.75 170.44 21.75 168.87 L 21.75 168.24 Q 21.75 166.67 23.16 166.5 Z" fill="#75beff" fill-opacity="0.46"/>
   </g>
 
-  <!-- 4. MAIN HOLOGRAPHIC DASHBOARD PANEL -->
+  <!-- 6. RIGHT SATELLITE CHIP (Read-Only Security Shield) -->
+  <g id="right-chip" class="holo-float-alt">
+    <path d="M 350.64 151.18 L 409.12 140.86 Q 414 140 414 144.81 L 414 209.19 Q 414 214 409.12 214.72 L 350.64 223.32 Q 346 224 346 219.32 L 346 156.68 Q 346 152 350.64 151.18 Z" fill="url(#glass-sub)" stroke="url(#glass-border-prism)" stroke-width="1.05"/>
+    <path d="M 409.12 140.86 Q 414 140 414 144.81 L 414 209.19 Q 414 214 409.12 214.72 L 412.12 214.82 Q 417 214.1 417 209.29 L 417 144.91 Q 417 140.1 412.12 140.96 Z" fill="url(#bevel-slab)" opacity="0.76"/>
+    <path d="M 412.12 140.96 Q 417 140.1 417 144.91 L 417 209.29 Q 417 214.1 412.12 214.82" stroke="#ecfeff" stroke-width="1.0" stroke-linecap="round" filter="url(#glow-rim)"/>
+    <path d="M 379.53 159.22 L 391.83 162.25 L 391.83 174.72 Q 390.46 185.21 379.53 192.06 Q 368.7 188.69 367.36 178.74 L 367.36 166.39 Z" fill="#0a2566" fill-opacity="0.65" stroke="#5eead4" stroke-width="1.2" stroke-linejoin="round" filter="url(#glow-chart)"/>
+    <path d="M 373.43 177.01 L 377.84 180.66 L 386.35 169.76" stroke="#d1fae5" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M 360.98 201.51 L 398.37 195.71 Q 400.1 195.44 400.1 197.28 L 400.1 198.75 Q 400.1 200.59 398.37 200.85 L 360.98 206.58 Q 359.3 206.84 359.3 205.03 L 359.3 203.58 Q 359.3 201.77 360.98 201.51 Z" fill="#dcfcff" fill-opacity="0.78"/>
+    <path d="M 367.69 209.19 L 391.49 205.58 Q 393.21 205.32 393.21 207.15 L 393.21 207.52 Q 393.21 209.35 391.49 209.61 L 367.69 213.18 Q 366.01 213.44 366.01 211.62 L 366.01 211.26 Q 366.01 209.44 367.69 209.19 Z" fill="#988cff" fill-opacity="0.56"/>
+  </g>
+
+  <!-- 7. HERO MAIN DATACHAT HOLOGRAPHIC CANVAS -->
   <g id="main-panel" class="holo-float">
-    <!-- Frosted Glass Fill + Specular Sheen + Upward Emitter Bloom -->
-    <path d="M 86.87 90.62 L 327.06 22.53 Q 336.0 20.0 336.0 28.06 L 336.0 235.94 Q 336.0 244.0 327.06 244.42 L 86.87 255.77 Q 82.0 256.0 82.0 250.1 L 82.0 97.9 Q 82.0 92.0 86.87 90.62 Z" fill="url(#glass-main)"/>
-    <path d="M 86.87 90.62 L 327.06 22.53 Q 336.0 20.0 336.0 28.06 L 336.0 235.94 Q 336.0 244.0 327.06 244.42 L 86.87 255.77 Q 82.0 256.0 82.0 250.1 L 82.0 97.9 Q 82.0 92.0 86.87 90.62 Z" fill="url(#glass-sheen)"/>
-    <path d="M 86.87 90.62 L 327.06 22.53 Q 336.0 20.0 336.0 28.06 L 336.0 235.94 Q 336.0 244.0 327.06 244.42 L 86.87 255.77 Q 82.0 256.0 82.0 250.1 L 82.0 97.9 Q 82.0 92.0 86.87 90.62 Z" fill="url(#bottom-bloom)"/>
+    <!-- VisionOS-style depth rim echo offset cleanly up-right -->
+    <path d="M 94.36 80.6 L 332.66 18.44 Q 342 16 342 23.81 L 342 225.19 Q 342 233 332.66 233.44 L 94.36 244.75 Q 89 245 89 239.13 L 89 87.87 Q 89 82 94.36 80.6 Z" stroke="#8de8ff" stroke-opacity="0.22" stroke-width="0.9"/>
 
-    <!-- Filled 3D Glass Slab Bevel ONLY on right side (clean, realistic thickness) -->
-    <path d="M 327.06 22.53 Q 336.0 20.0 336.0 28.06 L 336.0 235.94 Q 336.0 244.0 327.06 244.42 L 331.55 243.92 Q 340.5 243.5 340.5 235.47 L 340.5 28.53 Q 340.5 20.5 331.55 22.99 Z" fill="url(#bevel-slab)"/>
-    <path d="M 331.55 22.99 Q 340.5 20.5 340.5 28.53 L 340.5 235.47 Q 340.5 243.5 331.55 243.92" stroke="#e8fdff" stroke-width="1.2" stroke-linecap="round" filter="url(#glow-rim)"/>
+    <!-- Main frosted glass fill + specular sheen + bottom emitter bloom -->
+    <path d="M 89.35 84.6 L 326.71 22.43 Q 336 20 336 27.85 L 336 230.15 Q 336 238 326.71 238.44 L 89.35 249.75 Q 84 250 84 244.1 L 84 91.9 Q 84 86 89.35 84.6 Z" fill="url(#glass-main)"/>
+    <path d="M 89.35 84.6 L 326.71 22.43 Q 336 20 336 27.85 L 336 230.15 Q 336 238 326.71 238.44 L 89.35 249.75 Q 84 250 84 244.1 L 84 91.9 Q 84 86 89.35 84.6 Z" fill="url(#glass-sheen)"/>
+    <path d="M 89.35 84.6 L 326.71 22.43 Q 336 20 336 27.85 L 336 230.15 Q 336 238 326.71 238.44 L 89.35 249.75 Q 84 250 84 244.1 L 84 91.9 Q 84 86 89.35 84.6 Z" fill="url(#bottom-bloom)"/>
 
-    <!-- Crisp single thin outer border + soft corner specular highlights -->
-    <path d="M 86.87 90.62 L 327.06 22.53 Q 336.0 20.0 336.0 28.06 L 336.0 235.94 Q 336.0 244.0 327.06 244.42 L 86.87 255.77 Q 82.0 256.0 82.0 250.1 L 82.0 97.9 Q 82.0 92.0 86.87 90.62 Z" stroke="url(#glass-border)" stroke-width="1.15"/>
-    <path d="M 82.0 114.96 L 82.0 97.9 Q 82.0 92.0 125.47 79.68" stroke="#d8fcff" stroke-width="1.5" stroke-linecap="round" filter="url(#glow-rim)"/>
-    <path d="M 82.0 229.76 L 82.0 250.1 Q 82.0 256.0 117.17 254.34" stroke="#9ef3ff" stroke-width="1.3" stroke-linecap="round" opacity="0.85"/>
+    <!-- Filled 3D glass slab bevel on right edge -->
+    <path d="M 326.71 22.43 Q 336 20 336 27.85 L 336 230.15 Q 336 238 326.71 238.44 L 331.21 238.59 Q 340.5 238.15 340.5 230.3 L 340.5 28 Q 340.5 20.15 331.21 22.58 Z" fill="url(#bevel-slab)"/>
+    <path d="M 331.21 22.58 Q 340.5 20.15 340.5 28 L 340.5 230.3 Q 340.5 238.15 331.21 238.59" stroke="#ecfeff" stroke-width="1.2" stroke-linecap="round" filter="url(#glow-rim)"/>
 
-    <!-- Top Header Pill Bar -->
-    <path d="M 94.49 97.14 L 235.51 58.9 Q 239.41 57.84 239.41 62.27 L 239.41 66.69 Q 239.41 71.12 235.51 72.12 L 94.49 108.16 Q 91.81 108.85 91.81 105.19 L 91.81 101.53 Q 91.81 97.87 94.49 97.14 Z" fill="#2b7ef0" fill-opacity="0.22" stroke="#9cf3ff" stroke-opacity="0.55" stroke-width="0.85"/>
+    <!-- Prismatic outer rim + crisp corner specular arcs -->
+    <path d="M 89.35 84.6 L 326.71 22.43 Q 336 20 336 27.85 L 336 230.15 Q 336 238 326.71 238.44 L 89.35 249.75 Q 84 250 84 244.1 L 84 91.9 Q 84 86 89.35 84.6 Z" stroke="url(#glass-border-prism)" stroke-width="1.2"/>
+    <path d="M 84 112.24 L 84 91.9 Q 84 86 89.35 84.6 L 141.04 71.06" stroke="#e2fdff" stroke-width="1.5" stroke-linecap="round" filter="url(#glow-rim)"/>
+    <path d="M 84 225.4 L 84 244.1 Q 84 250 89.35 249.75 L 132.37 247.7" stroke="#9ef3ff" stroke-width="1.35" stroke-linecap="round" opacity="0.88"/>
+    <path d="M 258.63 241.68 L 326.71 238.44 Q 336 238 336 230.15 L 336 203.12" stroke="#c4b5fd" stroke-width="1.35" stroke-linecap="round" opacity="0.88"/>
 
-    <!-- Faint Horizontal Chart Grid Lines -->
-    <g stroke="#7be7ff" stroke-opacity="0.16" stroke-width="0.7">
-      <line x1="92.38" y1="120.68" x2="317.3" y2="67.02"/>
-      <line x1="92.38" y1="135.66" x2="317.3" y2="86.78"/>
-      <line x1="92.38" y1="150.64" x2="317.3" y2="106.55"/>
-      <line x1="92.38" y1="163.96" x2="317.3" y2="124.11"/>
+    <!-- Zone A: Natural Language Prompt Capsule -->
+    <path d="M 99.28 92.04 L 310.21 39.5 Q 317.9 37.59 317.9 47.01 L 317.9 48.51 Q 317.9 57.93 310.21 59.69 L 99.28 107.93 Q 94.57 109 94.57 101.69 L 94.57 100.52 Q 94.57 93.21 99.28 92.04 Z" fill="#040e30" fill-opacity="0.78" stroke="url(#glass-border-prism)" stroke-opacity="0.7" stroke-width="0.9"/>
+    <path d="M 102.44 93.71 L 103.94 97.81 L 108.04 99.31 L 103.94 100.81 L 102.44 104.91 L 100.94 100.81 L 96.84 99.31 L 100.94 97.81 Z" fill="url(#token-violet)" class="beacon-pulse" filter="url(#glow-chart)"/>
+    <path d="M 111.9 94.84 L 147.21 86.31 Q 148.77 85.93 148.77 88.07 L 148.77 88.25 Q 148.77 90.38 147.21 90.75 L 111.9 99.09 Q 110.48 99.43 110.48 97.39 L 110.48 97.22 Q 110.48 95.18 111.9 94.84 Z" fill="#e8fdff" fill-opacity="0.88"/><path d="M 154.16 84.1 L 186.79 76.19 Q 188.5 75.78 188.5 78.02 L 188.5 79.32 Q 188.5 81.56 186.79 81.96 L 154.16 89.65 Q 152.58 90.02 152.58 87.87 L 152.58 86.62 Q 152.58 84.48 154.16 84.1 Z" fill="url(#token-violet)" fill-opacity="0.92"/><path d="M 194.42 74.91 L 230.34 66.23 Q 232.22 65.78 232.22 68.13 L 232.22 68.32 Q 232.22 70.67 230.34 71.12 L 194.42 79.6 Q 192.68 80.01 192.68 77.76 L 192.68 77.58 Q 192.68 75.33 194.42 74.91 Z" fill="#9beeff" fill-opacity="0.72"/>
+    <path d="M 235.75 63.55 L 237.38 63.15 L 237.38 70.83 L 235.75 71.21 Z" fill="#7ef0ff" class="beacon-pulse"/>
+    <path d="M 303.26 44.4 L 303.88 44.25 Q 311.48 42.38 311.48 49.19 L 311.48 49.4 Q 311.48 56.21 303.88 57.97 L 303.26 58.11 Q 295.78 59.85 295.78 53.15 L 295.78 52.94 Q 295.78 46.24 303.26 44.4 Z" fill="url(#token-violet)" fill-opacity="0.92" filter="url(#glow-chart)"/>
+    <path d="M 301.06 51.89 L 306.4 50.61 M 303.88 48.68 L 306.72 50.53 L 303.88 53.75" stroke="#ffffff" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- Zone B: Minimalist Grid + Smooth Aurora Spline + KPI Callout + Crystal Bars -->
+    <g stroke="#7be7ff" stroke-opacity="0.12" stroke-width="0.6">
+      <line x1="94.57" y1="123.14" x2="317.9" y2="76.13"/><line x1="94.57" y1="139.76" x2="317.9" y2="97.54"/><line x1="94.57" y1="156.39" x2="317.9" y2="118.95"/>
     </g>
+    <line x1="94.57" y1="175.51" x2="317.9" y2="143.58" stroke="#9ef2ff" stroke-opacity="0.46" stroke-width="0.85"/>
 
-    <!-- Chart Baseline Axis + Ticks -->
-    <line x1="92.38" y1="173.95" x2="317.3" y2="137.29" stroke="#8eeeff" stroke-opacity="0.46" stroke-width="0.9"/>
-    <g stroke="#8eeeff" stroke-opacity="0.38" stroke-width="0.8">
-      <line x1="95.27" y1="173.48" x2="95.27" y2="176.15"/><line x1="112.28" y1="170.71" x2="112.28" y2="173.44"/><line x1="130.12" y1="167.8" x2="130.12" y2="170.6"/><line x1="148.87" y1="164.74" x2="148.87" y2="167.62"/><line x1="168.59" y1="161.53" x2="168.59" y2="164.48"/><line x1="189.36" y1="158.14" x2="189.36" y2="161.17"/><line x1="211.27" y1="154.57" x2="211.27" y2="157.68"/><line x1="234.4" y1="150.8" x2="234.4" y2="154.0"/><line x1="258.87" y1="146.81" x2="258.87" y2="150.1"/><line x1="284.8" y1="142.58" x2="284.8" y2="145.98"/><line x1="312.32" y1="138.1" x2="312.32" y2="141.59"/>
-    </g>
+    <path d="M 97.5 175.09 L 97.5 165.08 L 98.82 163.77 L 100.59 161.89 L 102.72 159.64 L 105.08 157.27 L 107.58 154.99 L 110.09 153.05 L 112.51 151.68 L 114.87 151.09 L 117.29 151.15 L 119.76 151.58 L 122.29 152.1 L 124.88 152.41 L 127.53 152.24 L 130.24 151.28 L 133.04 149.41 L 135.94 146.83 L 138.92 143.75 L 141.94 140.4 L 144.98 136.99 L 148.01 133.74 L 151.01 130.88 L 153.98 128.21 L 156.96 125.48 L 159.95 122.81 L 162.92 120.32 L 165.88 118.12 L 168.8 116.35 L 171.69 115.13 L 174.5 114.83 L 177.25 115.46 L 179.95 116.63 L 182.64 117.96 L 185.34 119.02 L 188.11 119.42 L 190.96 118.74 L 194.08 116.67 L 197.51 113.47 L 201.05 109.55 L 204.52 105.35 L 207.71 101.3 L 210.41 97.85 L 212.4 95.46 L 212.4 158.66 Z" fill="url(#aurora-area)"/>
+    <path d="M 97.5 165.08 L 98.82 163.77 L 100.59 161.89 L 102.72 159.64 L 105.08 157.27 L 107.58 154.99 L 110.09 153.05 L 112.51 151.68 L 114.87 151.09 L 117.29 151.15 L 119.76 151.58 L 122.29 152.1 L 124.88 152.41 L 127.53 152.24 L 130.24 151.28 L 133.04 149.41 L 135.94 146.83 L 138.92 143.75 L 141.94 140.4 L 144.98 136.99 L 148.01 133.74 L 151.01 130.88 L 153.98 128.21 L 156.96 125.48 L 159.95 122.81 L 162.92 120.32 L 165.88 118.12 L 168.8 116.35 L 171.69 115.13 L 174.5 114.83 L 177.25 115.46 L 179.95 116.63 L 182.64 117.96 L 185.34 119.02 L 188.11 119.42 L 190.96 118.74 L 194.08 116.67 L 197.51 113.47 L 201.05 109.55 L 204.52 105.35 L 207.71 101.3 L 210.41 97.85 L 212.4 95.46" stroke="url(#spline-prism)" stroke-width="3.0" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow-rim)" opacity="0.85"/>
+    <path d="M 97.5 165.08 L 98.82 163.77 L 100.59 161.89 L 102.72 159.64 L 105.08 157.27 L 107.58 154.99 L 110.09 153.05 L 112.51 151.68 L 114.87 151.09 L 117.29 151.15 L 119.76 151.58 L 122.29 152.1 L 124.88 152.41 L 127.53 152.24 L 130.24 151.28 L 133.04 149.41 L 135.94 146.83 L 138.92 143.75 L 141.94 140.4 L 144.98 136.99 L 148.01 133.74 L 151.01 130.88 L 153.98 128.21 L 156.96 125.48 L 159.95 122.81 L 162.92 120.32 L 165.88 118.12 L 168.8 116.35 L 171.69 115.13 L 174.5 114.83 L 177.25 115.46 L 179.95 116.63 L 182.64 117.96 L 185.34 119.02 L 188.11 119.42 L 190.96 118.74 L 194.08 116.67 L 197.51 113.47 L 201.05 109.55 L 204.52 105.35 L 207.71 101.3 L 210.41 97.85 L 212.4 95.46" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M 97.5 165.08 L 98.82 163.77 L 100.59 161.89 L 102.72 159.64 L 105.08 157.27 L 107.58 154.99 L 110.09 153.05 L 112.51 151.68 L 114.87 151.09 L 117.29 151.15 L 119.76 151.58 L 122.29 152.1 L 124.88 152.41 L 127.53 152.24 L 130.24 151.28 L 133.04 149.41 L 135.94 146.83 L 138.92 143.75 L 141.94 140.4 L 144.98 136.99 L 148.01 133.74 L 151.01 130.88 L 153.98 128.21 L 156.96 125.48 L 159.95 122.81 L 162.92 120.32 L 165.88 118.12 L 168.8 116.35 L 171.69 115.13 L 174.5 114.83 L 177.25 115.46 L 179.95 116.63 L 182.64 117.96 L 185.34 119.02 L 188.11 119.42 L 190.96 118.74 L 194.08 116.67 L 197.51 113.47 L 201.05 109.55 L 204.52 105.35 L 207.71 101.3 L 210.41 97.85 L 212.4 95.46" class="line-flow" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" opacity="0.82"/>
 
-    <!-- Line Chart Area Glow + Crisp Polyline + Radial Bloom Nodes -->
-    <path d="M 94.3 173.63 L 94.3 163.95 L 109.45 147.98 L 123.8 150.05 L 141.57 129.43 L 162.52 112.18 L 183.94 118.02 L 209.18 93.21 L 209.18 154.91 Z" fill="url(#area-fill)"/>
-    <polyline points="94.3,163.95 109.45,147.98 123.8,150.05 141.57,129.43 162.52,112.18 183.94,118.02 209.18,93.21" stroke="#52e3ff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow-rim)" opacity="0.85"/>
-    <polyline points="94.3,163.95 109.45,147.98 123.8,150.05 141.57,129.43 162.52,112.18 183.94,118.02 209.18,93.21" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-    <polyline points="94.3,163.95 109.45,147.98 123.8,150.05 141.57,129.43 162.52,112.18 183.94,118.02 209.18,93.21" class="line-flow" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" opacity="0.75"/>
+    <!-- Vertical dashed drop-line from peak to baseline -->
+    <line x1="212.4" y1="95.46" x2="212.4" y2="158.66" stroke="#c4b5fd" stroke-opacity="0.42" stroke-width="0.75" stroke-dasharray="2 2.5"/>
 
-    <g>
-      <circle cx="94.3" cy="163.95" r="5.2" fill="url(#node-halo)"/><circle cx="94.3" cy="163.95" r="2.0" fill="#ffffff"/><circle cx="109.45" cy="147.98" r="5.2" fill="url(#node-halo)"/><circle cx="109.45" cy="147.98" r="2.0" fill="#ffffff"/><circle cx="123.8" cy="150.05" r="5.2" fill="url(#node-halo)"/><circle cx="123.8" cy="150.05" r="2.0" fill="#ffffff"/><circle cx="141.57" cy="129.43" r="5.2" fill="url(#node-halo)"/><circle cx="141.57" cy="129.43" r="2.0" fill="#ffffff"/><circle cx="162.52" cy="112.18" r="7.5" fill="url(#node-halo)"/><circle cx="162.52" cy="112.18" r="2.7" fill="#ffffff"/><circle cx="183.94" cy="118.02" r="5.2" fill="url(#node-halo)"/><circle cx="183.94" cy="118.02" r="2.0" fill="#ffffff"/><circle cx="209.18" cy="93.21" r="7.5" fill="url(#node-halo)"/><circle cx="209.18" cy="93.21" r="2.7" fill="#ffffff"/>
-    </g>
+    <!-- Mid-peak & Hero peak beacons -->
+    <circle cx="171.69" cy="115.13" r="5.2" fill="url(#node-halo)" opacity="0.85"/>
+    <circle cx="171.69" cy="115.13" r="1.8" fill="#ffffff"/>
+    <circle cx="212.4" cy="95.46" r="8.5" fill="url(#node-halo)" class="beacon-pulse"/>
+    <path d="M 212.4 86.96 L 213.5 94.36 L 220.9 95.46 L 213.5 96.56 L 212.4 103.96 L 211.3 96.56 L 203.9 95.46 L 211.3 94.36 Z" fill="#ffffff" fill-opacity="0.92"/>
+    <circle cx="212.4" cy="95.46" r="2.4" fill="#ffffff"/>
 
-    <!-- Bar Chart (5 bars with soft luminous glow + bright top specular cap) -->
+    <!-- Floating KPI Insight Callout Pill -->
+    <path d="M 174.52 93.47 L 204.71 86.66 Q 207.77 85.97 207.77 89.21 L 207.77 91.12 Q 207.77 94.36 204.71 95.02 L 174.52 101.54 Q 171.69 102.15 171.69 99.04 L 171.69 97.22 Q 171.69 94.11 174.52 93.47 Z" fill="#071847" fill-opacity="0.86" stroke="#7ef0ff" stroke-opacity="0.68" stroke-width="0.8"/>
+    <path d="M 176.66 98.5 L 180.49 97.66 L 178.57 95.32 Z" fill="#34d399"/>
+    <path d="M 185.08 94.24 L 201.93 90.51 Q 203.19 90.23 203.19 91.36 L 203.19 91.55 Q 203.19 92.69 201.93 92.97 L 185.08 96.66 Q 183.87 96.92 183.87 95.81 L 183.87 95.63 Q 183.87 94.51 185.08 94.24 Z" fill="#e6fdff" fill-opacity="0.9"/>
+
+    <!-- 5 Sculpted Translucent Crystal Bars -->
     <g filter="url(#glow-chart)">
-      <path d="M 216.27 134.18 L 228.63 131.88 L 228.63 151.74 L 216.27 153.76 Z" fill="url(#bar-fill)"/><line x1="216.27" y1="134.18" x2="228.63" y2="131.88" stroke="#ffffff" stroke-width="1.6"/><path d="M 233.85 118.91 L 246.75 116.32 L 246.75 148.79 L 233.85 150.89 Z" fill="url(#bar-fill)"/><line x1="233.85" y1="118.91" x2="246.75" y2="116.32" stroke="#ffffff" stroke-width="1.6"/><path d="M 252.19 92.77 L 265.66 89.71 L 265.66 145.71 L 252.19 147.9 Z" fill="url(#bar-fill)"/><line x1="252.19" y1="92.77" x2="265.66" y2="89.71" stroke="#ffffff" stroke-width="1.6"/><path d="M 271.35 96.77 L 285.42 93.71 L 285.42 142.48 L 271.35 144.78 Z" fill="url(#bar-fill)"/><line x1="271.35" y1="96.77" x2="285.42" y2="93.71" stroke="#ffffff" stroke-width="1.6"/><path d="M 291.37 62.54 L 306.1 58.85 L 306.1 139.11 L 291.37 141.51 Z" fill="url(#bar-fill)"/><line x1="291.37" y1="62.54" x2="306.1" y2="58.85" stroke="#ffffff" stroke-width="1.6"/>
+      
+      <path d="M 221.54 137.81 L 224.19 138.74 L 224.19 156.98 L 221.54 156 Z" fill="url(#bar-side)"/>
+      <path d="M 226.05 137.27 L 234.39 135.9 Q 236.29 135.58 236.29 137.55 L 236.29 155.25 L 224.19 156.98 L 224.19 139.51 Q 224.19 137.57 226.05 137.27 Z" fill="url(#bar-front)"/>
+      <path d="M 222.6 136.48 L 232.49 134.84 L 235.2 135.76 L 225.25 137.4 Z" fill="#e8feff" fill-opacity="0.92"/>
+      <line x1="225.52" y1="137.35" x2="234.93" y2="135.81" stroke="#ffffff" stroke-width="1.25"/>
+      <path d="M 238.48 125.17 L 241.22 126.07 L 241.22 154.54 L 238.48 153.55 Z" fill="url(#bar-side)"/>
+      <path d="M 243.16 124.55 L 251.81 123.03 Q 253.79 122.69 253.79 124.69 L 253.79 152.74 L 241.22 154.54 L 241.22 126.86 Q 241.22 124.89 243.16 124.55 Z" fill="url(#bar-front)"/>
+      <path d="M 239.57 123.79 L 249.84 121.98 L 252.66 122.88 L 242.33 124.69 Z" fill="#e8feff" fill-opacity="0.92"/>
+      <line x1="242.6" y1="124.65" x2="252.38" y2="122.93" stroke="#ffffff" stroke-width="1.25"/>
+      <path d="M 256.06 99.99 L 258.91 100.84 L 258.91 152.01 L 256.06 151.01 Z" fill="url(#bar-side)"/>
+      <path d="M 260.92 99.23 L 269.91 97.44 Q 271.97 97.03 271.97 99.08 L 271.97 150.15 L 258.91 152.01 L 258.91 101.64 Q 258.91 99.63 260.92 99.23 Z" fill="url(#bar-front)"/>
+      <path d="M 257.2 98.56 L 267.87 96.42 L 270.79 97.27 L 260.06 99.4 Z" fill="#e8feff" fill-opacity="0.92"/>
+      <line x1="260.34" y1="99.34" x2="270.5" y2="97.32" stroke="#ffffff" stroke-width="1.25"/>
+      <path d="M 274.33 104.55 L 277.29 105.42 L 277.29 149.38 L 274.33 148.37 Z" fill="url(#bar-side)"/>
+      <path d="M 279.38 103.8 L 288.73 102.02 Q 290.86 101.61 290.86 103.69 L 290.86 147.44 L 277.29 149.38 L 277.29 106.25 Q 277.29 104.19 279.38 103.8 Z" fill="url(#bar-front)"/>
+      <path d="M 275.51 103.1 L 286.6 100.97 L 289.64 101.84 L 278.48 103.97 Z" fill="#e8feff" fill-opacity="0.92"/>
+      <line x1="278.78" y1="103.91" x2="289.34" y2="101.9" stroke="#ffffff" stroke-width="1.25"/>
+      <path d="M 293.32 73.78 L 296.4 74.58 L 296.4 146.65 L 293.32 145.63 Z" fill="url(#bar-side)"/>
+      <path d="M 298.57 72.85 L 309.25 70.52 Q 311.48 70.03 311.48 72.16 L 311.48 144.5 L 296.4 146.65 L 296.4 75.42 Q 296.4 73.32 298.57 72.85 Z" fill="url(#bar-hero)"/>
+      <path d="M 294.55 72.26 L 307.04 69.52 L 310.21 70.31 L 297.64 73.05 Z" fill="#f5e8ff" fill-opacity="0.92"/>
+      <line x1="297.95" y1="72.98" x2="309.89" y2="70.38" stroke="#ffffff" stroke-width="1.25"/>
     </g>
 
-    <!-- Bottom-Left 6-Segment Perspective Donut Chart (soft light-projected bloom) -->
+    <!-- Zone C: Bottom Twin Bento Modules -->
+    <!-- Left Bento: Radial Ring Gauge -->
+    <path d="M 98.09 185.03 L 168.64 175.85 Q 172.87 175.3 172.87 179.69 L 172.87 225.82 Q 172.87 230.21 168.64 230.49 L 98.09 235.13 Q 94.57 235.36 94.57 231.37 L 94.57 189.47 Q 94.57 185.48 98.09 185.03 Z" fill="url(#bento-card)" stroke="#7dd8ff" stroke-opacity="0.45" stroke-width="0.85"/>
+    <path d="M 138.85 206.09 L 138.35 210.75 L 136.88 215.26 L 134.51 219.37 L 131.38 222.88 L 127.67 225.61 L 123.57 227.43 L 119.3 228.25 L 115.08 228.05 L 111.1 226.86 L 107.57 224.75 L 104.65 221.83 L 102.47 218.25 L 101.12 214.19 L 100.66 209.83 L 101.12 205.38 L 102.47 201.05 L 104.65 197.05 L 107.57 193.55 L 111.1 190.75 L 115.08 188.78 L 119.3 187.76 L 123.57 187.74 L 127.67 188.75 L 131.38 190.75 L 134.51 193.65 L 136.88 197.3 L 138.35 201.52 L 138.85 206.09 L 131.09 206.85 L 130.79 204.09 L 129.91 201.53 L 128.49 199.31 L 126.61 197.54 L 124.37 196.3 L 121.9 195.67 L 119.3 195.65 L 116.72 196.25 L 114.29 197.43 L 112.12 199.13 L 110.32 201.27 L 108.97 203.72 L 108.13 206.39 L 107.85 209.12 L 108.13 211.81 L 108.97 214.3 L 110.32 216.5 L 112.12 218.28 L 114.29 219.55 L 116.72 220.26 L 119.3 220.35 L 121.9 219.83 L 124.37 218.7 L 126.61 217.03 L 128.49 214.89 L 129.91 212.39 L 130.79 209.66 L 131.09 206.85 Z" fill="#041033" fill-opacity="0.72"/>
     <g filter="url(#glow-chart)">
-      <path d="M 124.43 180.91 L 126.6 180.68 L 128.77 180.63 L 130.93 180.75 L 133.07 181.06 L 135.16 181.55 L 137.19 182.22 L 139.16 183.06 L 141.04 184.08 L 142.82 185.26 L 144.5 186.61 L 146.06 188.1 L 147.49 189.74 L 148.77 191.5 L 149.9 193.4 L 150.88 195.39 L 151.68 197.49 L 137.81 203.64 L 137.42 202.6 L 136.95 201.61 L 136.4 200.66 L 135.78 199.78 L 135.09 198.96 L 134.33 198.21 L 133.51 197.52 L 132.64 196.92 L 131.72 196.4 L 130.75 195.96 L 129.75 195.61 L 128.72 195.34 L 127.67 195.17 L 126.59 195.08 L 125.51 195.08 L 124.43 195.18 Z" fill="#7ceaff" fill-opacity="0.78"/><path d="M 152.26 199.42 L 152.7 201.47 L 152.99 203.56 L 153.13 205.69 L 153.11 207.84 L 152.94 210.0 L 152.62 212.15 L 152.14 214.29 L 151.52 216.4 L 150.75 218.47 L 149.85 220.49 L 148.8 222.44 L 147.64 224.32 L 146.35 226.12 L 144.95 227.82 L 143.44 229.42 L 141.84 230.91 L 133.03 220.21 L 133.81 219.46 L 134.55 218.66 L 135.23 217.81 L 135.85 216.91 L 136.42 215.97 L 136.92 215.0 L 137.36 214.0 L 137.73 212.98 L 138.03 211.93 L 138.26 210.88 L 138.41 209.81 L 138.5 208.75 L 138.5 207.69 L 138.44 206.64 L 138.3 205.61 L 138.08 204.59 Z" fill="#ccfaff" fill-opacity="0.94"/><path d="M 140.21 232.24 L 138.56 233.41 L 136.86 234.47 L 135.1 235.41 L 133.3 236.22 L 131.47 236.91 L 129.62 237.47 L 127.75 237.9 L 125.87 238.19 L 124.0 238.36 L 122.14 238.39 L 120.3 238.29 L 118.49 238.07 L 116.72 237.71 L 114.98 237.23 L 113.3 236.63 L 111.67 235.9 L 117.99 222.95 L 118.82 223.3 L 119.67 223.59 L 120.55 223.82 L 121.45 223.98 L 122.36 224.08 L 123.28 224.11 L 124.21 224.08 L 125.15 223.98 L 126.08 223.81 L 127.01 223.58 L 127.93 223.29 L 128.84 222.93 L 129.72 222.5 L 130.59 222.02 L 131.43 221.48 L 132.24 220.88 Z" fill="#49c8ff" fill-opacity="0.86"/><path d="M 110.06 235.04 L 108.58 234.09 L 107.17 233.03 L 105.84 231.88 L 104.6 230.63 L 103.45 229.29 L 102.4 227.87 L 101.44 226.37 L 100.6 224.8 L 99.86 223.16 L 99.22 221.47 L 98.71 219.73 L 98.3 217.95 L 98.01 216.13 L 97.84 214.29 L 97.79 212.42 L 97.85 210.55 L 110.89 210.09 L 110.86 211.05 L 110.89 212.0 L 110.98 212.95 L 111.13 213.88 L 111.34 214.79 L 111.61 215.68 L 111.93 216.54 L 112.31 217.37 L 112.75 218.17 L 113.24 218.93 L 113.79 219.65 L 114.38 220.33 L 115.01 220.95 L 115.69 221.53 L 116.42 222.06 L 117.17 222.53 Z" fill="#2378ff" fill-opacity="0.86"/><path d="M 98.04 208.6 L 98.27 207.09 L 98.58 205.58 L 98.96 204.08 L 99.42 202.59 L 99.94 201.13 L 100.54 199.68 L 101.21 198.26 L 101.95 196.87 L 102.76 195.52 L 103.63 194.2 L 104.56 192.92 L 105.55 191.69 L 106.6 190.51 L 107.7 189.38 L 108.86 188.3 L 110.06 187.29 L 117.17 198.27 L 116.56 198.78 L 115.97 199.32 L 115.4 199.88 L 114.87 200.48 L 114.36 201.1 L 113.88 201.75 L 113.43 202.41 L 113.02 203.1 L 112.63 203.81 L 112.29 204.53 L 111.98 205.27 L 111.7 206.02 L 111.47 206.78 L 111.27 207.54 L 111.11 208.31 L 110.99 209.09 Z" fill="#62d6ff" fill-opacity="0.72"/><path d="M 111.67 186.08 L 112.3 185.65 L 112.93 185.24 L 113.57 184.84 L 114.22 184.46 L 114.87 184.1 L 115.54 183.75 L 116.21 183.42 L 116.89 183.11 L 117.57 182.82 L 118.26 182.54 L 118.96 182.28 L 119.66 182.04 L 120.36 181.82 L 121.07 181.61 L 121.79 181.42 L 122.5 181.26 L 123.46 195.33 L 123.1 195.41 L 122.75 195.5 L 122.39 195.59 L 122.03 195.7 L 121.68 195.81 L 121.33 195.94 L 120.98 196.07 L 120.64 196.21 L 120.29 196.37 L 119.95 196.53 L 119.62 196.7 L 119.28 196.87 L 118.96 197.06 L 118.63 197.26 L 118.31 197.46 L 117.99 197.67 Z" fill="#9df2ff" fill-opacity="0.88"/>
+      <path d="M 118.64 187.85 L 120.59 187.64 L 122.54 187.65 L 124.46 187.87 L 126.34 188.3 L 128.15 188.94 L 129.87 189.79 L 131.5 190.83 L 132.99 192.06 L 134.35 193.47 L 135.55 195.03 L 136.59 196.74 L 137.44 198.56 L 138.09 200.5 L 138.55 202.52 L 130.91 204.69 L 130.64 203.47 L 130.24 202.3 L 129.73 201.19 L 129.12 200.15 L 128.4 199.2 L 127.58 198.34 L 126.68 197.59 L 125.7 196.95 L 124.66 196.42 L 123.57 196.02 L 122.43 195.75 L 121.27 195.6 L 120.08 195.59 L 118.9 195.7 Z" fill="#dcfcff" fill-opacity="0.96"/><path d="M 138.84 205.36 L 138.79 207.69 L 138.5 210.03 L 137.95 212.33 L 137.17 214.57 L 136.16 216.73 L 134.93 218.77 L 133.51 220.66 L 131.91 222.39 L 130.16 223.92 L 128.28 225.24 L 126.29 226.34 L 124.23 227.21 L 122.11 227.82 L 119.97 228.19 L 119.71 220.31 L 121.01 220.08 L 122.29 219.69 L 123.54 219.16 L 124.74 218.48 L 125.88 217.66 L 126.93 216.73 L 127.89 215.67 L 128.74 214.52 L 129.48 213.29 L 130.08 211.98 L 130.55 210.62 L 130.88 209.23 L 131.06 207.82 L 131.08 206.41 Z" fill="#58d2ff" fill-opacity="0.9"/><path d="M 117.31 228.28 L 115.26 228.08 L 113.27 227.64 L 111.36 226.97 L 109.55 226.07 L 107.87 224.97 L 106.32 223.67 L 104.94 222.19 L 103.73 220.54 L 102.71 218.76 L 101.89 216.85 L 101.27 214.84 L 100.86 212.76 L 100.67 210.62 L 100.7 208.44 L 107.88 208.27 L 107.86 209.61 L 107.98 210.93 L 108.23 212.21 L 108.61 213.44 L 109.12 214.62 L 109.75 215.71 L 110.5 216.72 L 111.35 217.62 L 112.3 218.41 L 113.34 219.08 L 114.45 219.62 L 115.62 220.02 L 116.84 220.28 L 118.09 220.39 Z" fill="#6366f1" fill-opacity="0.88"/><path d="M 101.06 205.68 L 101.44 204.01 L 101.95 202.37 L 102.59 200.77 L 103.34 199.22 L 104.21 197.73 L 105.18 196.3 L 106.26 194.95 L 107.43 193.7 L 108.69 192.54 L 110.03 191.48 L 111.44 190.54 L 112.91 189.72 L 114.44 189.03 L 116 188.47 L 117.29 196.06 L 116.33 196.4 L 115.4 196.81 L 114.5 197.31 L 113.63 197.87 L 112.81 198.51 L 112.03 199.22 L 111.31 199.99 L 110.65 200.81 L 110.04 201.68 L 109.51 202.6 L 109.04 203.55 L 108.65 204.54 L 108.33 205.54 L 108.1 206.57 Z" fill="#a78bfa" fill-opacity="0.86"/>
     </g>
+    <path d="M 126 207.35 L 125.59 209.81 L 124.42 212.05 L 122.63 213.79 L 120.46 214.83 L 118.15 215.03 L 116 214.39 L 114.25 212.99 L 113.11 211 L 112.72 208.65 L 113.11 206.22 L 114.25 204 L 116 202.26 L 118.15 201.2 L 120.46 200.95 L 122.63 201.56 L 124.42 202.95 L 125.59 204.96 L 126 207.35 L 123.89 207.55 L 123.61 205.93 L 122.81 204.56 L 121.59 203.6 L 120.09 203.19 L 118.51 203.35 L 117.03 204.08 L 115.82 205.27 L 115.04 206.79 L 114.76 208.45 L 115.04 210.05 L 115.82 211.42 L 117.03 212.37 L 118.51 212.81 L 120.09 212.66 L 121.59 211.95 L 122.81 210.76 L 123.61 209.23 L 123.89 207.55 Z" fill="#9ef2ff" fill-opacity="0.55"/>
+    <path d="M 146.1 192.96 L 146.32 192.94 Q 148.1 192.74 148.1 194.87 L 148.1 194.87 Q 148.1 197 146.32 197.2 L 146.1 197.22 Q 144.33 197.41 144.33 195.29 L 144.33 195.29 Q 144.33 193.16 146.1 192.96 Z" fill="#dcfcff" fill-opacity="0.95"/><path d="M 151.91 193.02 L 161.22 191.98 Q 162.37 191.85 162.37 192.93 L 162.37 193.66 Q 162.37 194.74 161.22 194.87 L 151.91 195.88 Q 150.78 196 150.78 194.93 L 150.78 194.22 Q 150.78 193.15 151.91 193.02 Z" fill="#bfefff" fill-opacity="0.65"/><path d="M 146.1 203.6 L 146.32 203.58 Q 148.1 203.4 148.1 205.53 L 148.1 205.53 Q 148.1 207.67 146.32 207.84 L 146.1 207.86 Q 144.33 208.03 144.33 205.9 L 144.33 205.9 Q 144.33 203.78 146.1 203.6 Z" fill="#58d2ff" fill-opacity="0.95"/><path d="M 151.91 203.74 L 164.68 202.47 Q 165.84 202.35 165.84 203.44 L 165.84 204.17 Q 165.84 205.26 164.68 205.37 L 151.91 206.59 Q 150.78 206.7 150.78 205.63 L 150.78 204.92 Q 150.78 203.85 151.91 203.74 Z" fill="#bfefff" fill-opacity="0.65"/><path d="M 146.1 214.24 L 146.32 214.22 Q 148.1 214.07 148.1 216.2 L 148.1 216.2 Q 148.1 218.33 146.32 218.48 L 146.1 218.5 Q 144.33 218.64 144.33 216.52 L 144.33 216.52 Q 144.33 214.4 146.1 214.24 Z" fill="#a78bfa" fill-opacity="0.95"/><path d="M 151.91 214.45 L 158.93 213.84 Q 160.07 213.74 160.07 214.82 L 160.07 215.55 Q 160.07 216.63 158.93 216.72 L 151.91 217.31 Q 150.78 217.4 150.78 216.33 L 150.78 215.62 Q 150.78 214.55 151.91 214.45 Z" fill="#bfefff" fill-opacity="0.65"/>
 
-    <!-- Bottom-Center Data List Card -->
-    <g>
-      <path d="M 168.12 170.82 L 253.06 157.98 Q 259.46 157.01 259.46 163.19 L 259.46 222.91 Q 259.46 229.08 253.06 229.52 L 168.12 235.34 Q 162.99 235.69 162.99 230.2 L 162.99 177.09 Q 162.99 171.6 168.12 170.82 Z" fill="url(#card-sheen)" stroke="#9cf3ff" stroke-opacity="0.58" stroke-width="0.95"/>
-      <path d="M 170.48 178.78 L 205.81 173.82 L 205.81 179.04 L 170.48 183.78 Z" fill="#baf7ff" fill-opacity="0.52"/>
-      <path d="M 170.48 191.73 L 176.19 191.02 L 176.19 198.47 L 170.48 199.12 Z" fill="#aef7ff" fill-opacity="0.88"/><path d="M 180.05 191.29 L 211.0 187.48 L 211.0 190.98 L 180.05 194.66 Z" fill="#d6fbff" fill-opacity="0.86"/><path d="M 180.05 196.53 L 240.81 189.45 L 240.81 192.07 L 180.05 198.96 Z" fill="#70d2ff" fill-opacity="0.46"/><path d="M 170.48 206.52 L 176.19 205.92 L 176.19 213.37 L 170.48 213.92 Z" fill="#aef7ff" fill-opacity="0.88"/><path d="M 180.05 206.26 L 211.0 203.04 L 211.0 206.54 L 180.05 209.63 Z" fill="#d6fbff" fill-opacity="0.86"/><path d="M 180.05 211.5 L 240.81 205.57 L 240.81 208.19 L 180.05 213.94 Z" fill="#70d2ff" fill-opacity="0.46"/><path d="M 170.48 221.31 L 176.19 220.82 L 176.19 228.27 L 170.48 228.71 Z" fill="#aef7ff" fill-opacity="0.88"/><path d="M 180.05 221.23 L 211.0 218.6 L 211.0 222.1 L 180.05 224.6 Z" fill="#d6fbff" fill-opacity="0.86"/><path d="M 180.05 226.48 L 240.81 221.7 L 240.81 224.32 L 180.05 228.91 Z" fill="#70d2ff" fill-opacity="0.46"/>
-    </g>
+    <!-- Right Bento: SQL & Read-Only Insight Card -->
+    <path d="M 185.57 173.64 L 312.12 157.18 Q 317.9 156.42 317.9 161.56 L 317.9 215.52 Q 317.9 220.66 312.12 221.04 L 185.57 229.37 Q 181.21 229.66 181.21 225.22 L 181.21 178.65 Q 181.21 174.21 185.57 173.64 Z" fill="url(#bento-card)" stroke="#988cff" stroke-opacity="0.46" stroke-width="0.85"/>
+    <path d="M 191.45 180.92 L 191.45 180.92 Q 193.67 180.65 193.67 183.09 L 193.67 183.09 Q 193.67 185.53 191.45 185.78 L 191.45 185.78 Q 189.23 186.04 189.23 183.61 L 189.23 183.61 Q 189.23 181.19 191.45 180.92 Z" fill="#34d399" class="beacon-pulse"/>
+    <path d="M 199.41 180.34 L 248.16 174.46 Q 250.12 174.23 250.12 176.02 L 250.12 176.82 Q 250.12 178.62 248.16 178.84 L 199.41 184.49 Q 197.66 184.69 197.66 183 L 197.66 182.24 Q 197.66 180.55 199.41 180.34 Z" fill="#bfefff" fill-opacity="0.78"/>
+    <path d="M 277.29 170.54 L 304.51 167.25 Q 307.35 166.91 307.35 169.45 L 307.35 169.87 Q 307.35 172.42 304.51 172.74 L 277.29 175.88 Q 274.62 176.19 274.62 173.73 L 274.62 173.32 Q 274.62 170.87 277.29 170.54 Z" fill="#6366f1" fill-opacity="0.52" stroke="#a5b4fc" stroke-opacity="0.5" stroke-width="0.6"/>
+    <path d="M 190.71 194.46 L 205.73 192.88 Q 207.26 192.72 207.26 194.43 L 207.26 195.57 Q 207.26 197.29 205.73 197.44 L 190.71 198.95 Q 189.23 199.1 189.23 197.42 L 189.23 196.3 Q 189.23 194.62 190.71 194.46 Z" fill="#a78bfa" fill-opacity="0.85"/><path d="M 212.4 192.18 L 258.34 187.33 Q 260.06 187.15 260.06 188.97 L 260.06 190.18 Q 260.06 191.99 258.34 192.16 L 212.4 196.77 Q 210.85 196.93 210.85 195.21 L 210.85 194.06 Q 210.85 192.34 212.4 192.18 Z" fill="#e6fdff" fill-opacity="0.82"/><path d="M 265.54 186.57 L 293.93 183.58 Q 295.78 183.38 295.78 185.27 L 295.78 186.52 Q 295.78 188.41 293.93 188.59 L 265.54 191.44 Q 263.8 191.62 263.8 189.79 L 263.8 188.58 Q 263.8 186.76 265.54 186.57 Z" fill="#58d2ff" fill-opacity="0.68"/><path d="M 190.71 205.68 L 212.14 203.69 Q 213.7 203.55 213.7 205.27 L 213.7 206.42 Q 213.7 208.15 212.14 208.29 L 190.71 210.16 Q 189.23 210.29 189.23 208.61 L 189.23 207.49 Q 189.23 205.81 190.71 205.68 Z" fill="#818cf8" fill-opacity="0.82"/><path d="M 218.65 203.09 L 278.78 197.52 Q 280.57 197.35 280.57 199.21 L 280.57 200.45 Q 280.57 202.3 278.78 202.46 L 218.65 207.72 Q 217.08 207.85 217.08 206.12 L 217.08 204.97 Q 217.08 203.23 218.65 203.09 Z" fill="#7dd8ff" fill-opacity="0.64"/><path d="M 190.71 216.89 L 201.93 215.99 Q 203.45 215.87 203.45 217.58 L 203.45 218.72 Q 203.45 220.42 201.93 220.54 L 190.71 221.37 Q 189.23 221.48 189.23 219.8 L 189.23 218.69 Q 189.23 217.01 190.71 216.89 Z" fill="#34d399" fill-opacity="0.88"/><path d="M 208.8 215.45 L 300.13 208.16 Q 302 208.01 302 209.91 L 302 211.17 Q 302 213.07 300.13 213.21 L 208.8 220.02 Q 207.26 220.14 207.26 218.42 L 207.26 217.28 Q 207.26 215.57 208.8 215.45 Z" fill="#dcfcff" fill-opacity="0.78"/>
   </g>
 
-  <!-- 5. RIGHT-BOTTOM OVERLAPPING FLOATING PANEL -->
-  <g id="right-panel" class="holo-float-alt">
-    <path d="M 261.11 157.26 L 388.04 138.86 Q 394.0 138.0 394.0 144.24 L 394.0 235.76 Q 394.0 242.0 388.04 242.52 L 261.11 253.56 Q 256.0 254.0 256.0 248.24 L 256.0 163.76 Q 256.0 158.0 261.11 157.26 Z" fill="url(#glass-sub)"/>
-    <path d="M 388.04 138.86 Q 394.0 138.0 394.0 144.24 L 394.0 235.76 Q 394.0 242.0 388.04 242.52 L 391.98 242.02 Q 398.0 241.5 398.0 235.29 L 398.0 144.21 Q 398.0 138.0 391.98 138.84 Z" fill="url(#bevel-slab)"/>
-    <path d="M 391.98 138.84 Q 398.0 138.0 398.0 144.21 L 398.0 235.29 Q 398.0 241.5 391.98 242.02" stroke="#e6fcff" stroke-width="1.1" stroke-linecap="round" filter="url(#glow-rim)"/>
-    <path d="M 261.11 157.26 L 388.04 138.86 Q 394.0 138.0 394.0 144.24 L 394.0 235.76 Q 394.0 242.0 388.04 242.52 L 261.11 253.56 Q 256.0 254.0 256.0 248.24 L 256.0 163.76 Q 256.0 158.0 261.11 157.26 Z" stroke="url(#glass-border)" stroke-width="1.05"/>
-    <path d="M 302.09 175.99 L 371.56 166.93 Q 376.24 166.32 376.24 171.26 L 376.24 220.07 Q 376.24 225.01 371.56 225.47 L 302.09 232.23 Q 297.79 232.65 297.79 227.93 L 297.79 181.27 Q 297.79 176.55 302.09 175.99 Z" fill="url(#card-sheen)" stroke="#b0f5ff" stroke-opacity="0.62" stroke-width="0.95" filter="url(#glow-chart)"/>
-    <path d="M 308.57 190.0 L 338.93 186.3 L 338.93 193.36 L 308.57 196.93 Z" fill="#d4fcff" fill-opacity="0.78"/>
-    <path d="M 308.57 205.85 L 361.7 199.87 L 361.7 206.0 L 308.57 211.79 Z" fill="#78dcff" fill-opacity="0.52"/>
+  <!-- 8. FRONT PRISMATIC ORBITAL RIBBON -->
+  <g id="orbital-ring-front">
+    <path d="M 84 204 C 30 220, 32 248, 110 256 C 124 257.5, 138 258, 150 256" stroke="#58d2ff" stroke-width="3.6" stroke-opacity="0.3" filter="url(#glow-soft)"/>
+    <path d="M 84 204 C 30 220, 32 248, 110 256 C 124 257.5, 138 258, 150 256" stroke="url(#orbit-prism)" stroke-width="1.35" stroke-linecap="round"/>
+    <path d="M 84 204 C 30 220, 32 248, 110 256 C 124 257.5, 138 258, 150 256" class="orbit-flow" stroke="#ffffff" stroke-width="1.45" stroke-linecap="round" opacity="0.82"/>
+    <circle cx="48" cy="236" r="5.5" fill="url(#node-halo)" opacity="0.85"/>
+    <path d="M 48 230.5 L 48.8 235.2 L 53.5 236 L 48.8 236.8 L 48 241.5 L 47.2 236.8 L 42.5 236 L 47.2 235.2 Z" fill="#ffffff" fill-opacity="0.9"/>
   </g>
 
-  <!-- 6. FLOATING 3D CUBES & PARTICLES -->
+  <!-- 9. 3 TRANSLUCENT GLASS CUBES & RISING PARTICLES -->
   <g id="floating-cubes" class="holo-float-slow">
-    <g transform="translate(172, 22) scale(0.8)">
-      <polygon points="10,0 20,5 10,10 0,5" fill="url(#cube-a)" stroke="#9bf4ff" stroke-opacity="0.62" stroke-width="0.7"/>
-      <polygon points="0,5 10,10 10,21 0,16" fill="url(#cube-b)" stroke="#62c9ff" stroke-opacity="0.48" stroke-width="0.7"/>
-      <polygon points="10,10 20,5 20,16 10,21" fill="#1c59cc" fill-opacity="0.32" stroke="#62c9ff" stroke-opacity="0.38" stroke-width="0.7"/>
+    
+    <g transform="translate(176, 28) scale(0.74)" opacity="0.88">
+      <polygon points="10,0 20,4.8 10,9.8 0,4.8" fill="url(#cube-top)" stroke="#d8fcff" stroke-opacity="0.72" stroke-width="0.7"/>
+      <polygon points="0,4.8 10,9.8 10,20.5 0,15.5" fill="url(#cube-left)" stroke="#74d8ff" stroke-opacity="0.48" stroke-width="0.65"/>
+      <polygon points="10,9.8 20,4.8 20,15.5 10,20.5" fill="url(#cube-right)" stroke="#818cf8" stroke-opacity="0.42" stroke-width="0.65"/>
+      <line x1="10" y1="9.8" x2="10" y2="20.5" stroke="#e4fdff" stroke-opacity="0.58" stroke-width="0.55"/>
     </g>
-    <g transform="translate(384, 86) scale(0.75)">
-      <polygon points="10,0 20,5 10,10 0,5" fill="url(#cube-a)" stroke="#9bf4ff" stroke-opacity="0.62" stroke-width="0.7"/>
-      <polygon points="0,5 10,10 10,21 0,16" fill="url(#cube-b)" stroke="#62c9ff" stroke-opacity="0.48" stroke-width="0.7"/>
-      <polygon points="10,10 20,5 20,16 10,21" fill="#1c59cc" fill-opacity="0.32" stroke="#62c9ff" stroke-opacity="0.38" stroke-width="0.7"/>
+    
+    <g transform="translate(364, 14) scale(0.7)" opacity="0.85">
+      <polygon points="10,0 20,4.8 10,9.8 0,4.8" fill="url(#cube-top)" stroke="#d8fcff" stroke-opacity="0.72" stroke-width="0.7"/>
+      <polygon points="0,4.8 10,9.8 10,20.5 0,15.5" fill="url(#cube-left)" stroke="#74d8ff" stroke-opacity="0.48" stroke-width="0.65"/>
+      <polygon points="10,9.8 20,4.8 20,15.5 10,20.5" fill="url(#cube-right)" stroke="#818cf8" stroke-opacity="0.42" stroke-width="0.65"/>
+      <line x1="10" y1="9.8" x2="10" y2="20.5" stroke="#e4fdff" stroke-opacity="0.58" stroke-width="0.55"/>
     </g>
-    <g transform="translate(396, 250) scale(0.82)">
-      <polygon points="10,0 20,5 10,10 0,5" fill="url(#cube-a)" stroke="#9bf4ff" stroke-opacity="0.52" stroke-width="0.7"/>
-      <polygon points="0,5 10,10 10,21 0,16" fill="url(#cube-b)" stroke="#62c9ff" stroke-opacity="0.42" stroke-width="0.7"/>
-      <polygon points="10,10 20,5 20,16 10,21" fill="#1c59cc" fill-opacity="0.28" stroke="#62c9ff" stroke-opacity="0.35" stroke-width="0.7"/>
+    
+    <g transform="translate(382, 244) scale(0.78)" opacity="0.84">
+      <polygon points="10,0 20,4.8 10,9.8 0,4.8" fill="url(#cube-top)" stroke="#d8fcff" stroke-opacity="0.72" stroke-width="0.7"/>
+      <polygon points="0,4.8 10,9.8 10,20.5 0,15.5" fill="url(#cube-left)" stroke="#74d8ff" stroke-opacity="0.48" stroke-width="0.65"/>
+      <polygon points="10,9.8 20,4.8 20,15.5 10,20.5" fill="url(#cube-right)" stroke="#818cf8" stroke-opacity="0.42" stroke-width="0.65"/>
+      <line x1="10" y1="9.8" x2="10" y2="20.5" stroke="#e4fdff" stroke-opacity="0.58" stroke-width="0.55"/>
     </g>
-    <circle cx="182" cy="270" r="1.4" fill="#bffaff" filter="url(#glow-rim)"/>
-    <circle cx="256" cy="266" r="1.6" fill="#9bf5ff" filter="url(#glow-rim)"/>
-    <circle cx="218" cy="260" r="1.2" fill="#ffffff"/>
+    <circle cx="182" cy="271" r="1.3" fill="#bffaff" filter="url(#glow-rim)"/>
+    <circle cx="258" cy="267" r="1.5" fill="#c4b5fd" filter="url(#glow-rim)"/>
+    <circle cx="220" cy="262" r="1.2" fill="#ffffff"/>
   </g>
 </svg>
