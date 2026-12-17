@@ -76,6 +76,7 @@ export function renderSystemPrompt(input: SystemPromptInput): string {
   const caps = input.capabilities;
   const skills = caps?.skills === true;
   const visualization = caps?.visualization ?? true;
+  const visualCapture = visualization && caps?.visualCapture === true;
   const codeAnalysis = caps?.codeAnalysis === true;
   const excelExport = caps?.excelExport === true;
   const reports = caps?.reports === true;
@@ -92,6 +93,9 @@ export function renderSystemPrompt(input: SystemPromptInput): string {
       : "",
     imageChannelHint: codeAnalysis
       ? "，`[[image:<id>]]` 让 Python 统计图进入正文"
+      : "",
+    visualCaptureHint: visualCapture
+      ? "\n- **按需自检渲染效果（`capture_visual`）**：当你需要确认复杂图表（多系列、长标签、散点/饼图）、Mermaid 流程图、报告或地图等自定义可视化是否存在文字截断、图例遮挡、坐标轴拥挤或渲染语法问题，或用户明确要求检查页面展示效果时，可调用 `capture_visual` 获取真实页面/离屏渲染截图；发现问题后再调整参数或源码重绘。常规简单图表无需每次都截图；若返回 `NO_ACTIVE_VIEWPORT` 或截图失败（如无在线浏览器或定时任务），直接基于真实数据继续回答，不要卡住。"
       : "",
     fileExcelPythonHint: fileExcel
       ? "\n- **复杂/不规则 Excel 原件清洗**：遇到多级复合表头、跨行跨列合并、交叉表、小计合计剔除、多区域拼接、隐藏工作表或未缓存公式时，先用 `inspect_excel` 探测工作表、合并范围与行列结构，再用 `python_analyze` 通过 `inputs: [{ alias, fileId }]` 挂载原件并用 `openpyxl`/`pandas` 清洗输出标准结果表。"

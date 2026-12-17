@@ -144,6 +144,8 @@ export async function runRoutes(app: FastifyInstance, opts: RunRouteOptions): Pr
       let finished = false;
       const buffered: LiveRunEvent[] = [];
       let unsubscribe: () => void = () => undefined;
+      const detachCaptureClient =
+        opts.runtime.attachVisualCaptureClient?.(run.conversationId) ?? (() => undefined);
       // eslint-disable-next-line prefer-const -- cleanup can run before the interval starts
       let heartbeat: NodeJS.Timeout | undefined;
 
@@ -152,6 +154,7 @@ export async function runRoutes(app: FastifyInstance, opts: RunRouteOptions): Pr
         cleaned = true;
         if (heartbeat) clearInterval(heartbeat);
         unsubscribe();
+        detachCaptureClient();
       };
 
       const finish = (): void => {
@@ -166,7 +169,18 @@ export async function runRoutes(app: FastifyInstance, opts: RunRouteOptions): Pr
       };
 
       const writeEvent = (event: LiveRunEvent): void => {
-        if (finished || event.seq <= maxSeq) return;
+        if (finished) return;
+        if (event.ephemeral) {
+          try {
+            reply.raw.write(
+              `event: ${event.event.type}\ndata: ${JSON.stringify(event.event.payload)}\n\n`,
+            );
+          } catch {
+            finish();
+          }
+          return;
+        }
+        if (event.seq <= maxSeq) return;
         maxSeq = event.seq;
         try {
           reply.raw.write(
@@ -213,9 +227,29 @@ export async function runRoutes(app: FastifyInstance, opts: RunRouteOptions): Pr
       }
 
       live = true;
+      const emittedCaptureIds = new Set<string>();
       for (const event of buffered) {
+        if (event.ephemeral && event.event.type === "visual_capture_request") {
+          emittedCaptureIds.add(event.event.payload.requestId);
+        }
         writeEvent(event);
         if (finished) break;
+      }
+
+      if (!finished) {
+        const pendingCaptures =
+          opts.runtime.getPendingVisualCaptures?.(run.conversationId, run.id) ?? [];
+        for (const payload of pendingCaptures) {
+          if (emittedCaptureIds.has(payload.requestId)) continue;
+          writeEvent({
+            runId: run.id,
+            conversationId: run.conversationId,
+            seq: 0,
+            createdAt: Date.now(),
+            ephemeral: true,
+            event: { type: "visual_capture_request", payload },
+          });
+        }
       }
 
       if (!finished) {

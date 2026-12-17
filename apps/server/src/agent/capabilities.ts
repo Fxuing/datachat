@@ -1,6 +1,7 @@
 export interface PromptCapabilities {
   skills?: boolean;
   visualization?: boolean;
+  visualCapture?: boolean;
   codeAnalysis?: boolean;
   excelExport?: boolean;
   reports?: boolean;
@@ -11,6 +12,7 @@ export interface PromptCapabilities {
 export interface ResolvedAgentCapabilities {
   skills: boolean;
   visualization: boolean;
+  visualCapture: boolean;
   reports: boolean;
   excelExport: boolean;
   skillScripts: boolean;
@@ -23,6 +25,7 @@ export interface ResolveAgentCapabilitiesInput {
   canUseSkills?: boolean;
   skillsDir?: string;
   visualization?: boolean;
+  modelSupportsVision?: boolean;
   canCreateReports?: boolean;
   canExportData?: boolean;
   canRunSkillScripts?: boolean;
@@ -42,9 +45,11 @@ export function resolveAgentCapabilities(
   input: ResolveAgentCapabilitiesInput,
 ): ResolvedAgentCapabilities {
   const skills = Boolean(input.canUseSkills && input.skillsDir);
+  const visualization = input.visualization ?? true;
   return {
     skills,
-    visualization: input.visualization ?? true,
+    visualization,
+    visualCapture: Boolean(visualization && input.modelSupportsVision === true),
     reports: input.canCreateReports === true,
     excelExport: input.canExportData === true,
     skillScripts: Boolean(

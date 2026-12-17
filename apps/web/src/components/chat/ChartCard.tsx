@@ -21,6 +21,7 @@ import {
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
+import { useVisualCaptureTarget } from "../../lib/visual-capture";
 import type { ChartOption, EChartClickPoint } from "./EChart";
 import {
   availableChartModes,
@@ -237,6 +238,12 @@ export interface ChartCardProps {
   option: ChartOption | null | undefined;
   /** Number of plotted points, shown as metadata when provided. */
   points?: number;
+  /** Artifact id used to register this rendered card as a live visual capture target. */
+  captureId?: string;
+  /** Disable ECharts animation (used when mounting offscreen for screenshot capture). */
+  disableAnimation?: boolean;
+  /** Called when the chart finishes rendering (`true`) or disposes/is in table mode (`false`). */
+  onChartReady?: (ready: boolean) => void;
   className?: string;
   /** Optional handler to pin this chart to a user dashboard. */
   onPin?: () => void;
@@ -276,12 +283,21 @@ export function ChartCard({
   title,
   option,
   points,
+  captureId,
+  disableAnimation = false,
+  onChartReady,
   className,
   onPin,
   onDrillDown,
 }: ChartCardProps) {
+  const cardRef = useRef<HTMLDivElement | null>(null);
   const inlineRef = useRef<EChartsType | null>(null);
   const fullscreenRef = useRef<EChartsType | null>(null);
+  const onChartReadyRef = useRef(onChartReady);
+  onChartReadyRef.current = onChartReady;
+  useVisualCaptureTarget(captureId ? `artifact:${captureId}` : null, {
+    getElement: () => cardRef.current,
+  });
   const [fullscreen, setFullscreen] = useState(false);
   const [fullscreenReady, setFullscreenReady] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
@@ -442,6 +458,7 @@ export function ChartCard({
 
   return (
     <div
+      ref={cardRef}
       className={`min-w-0 overflow-hidden rounded-lg border border-line bg-surface ${className ?? ""}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-subtle px-3 py-2">
@@ -511,8 +528,13 @@ export function ChartCard({
             <LazyEChart
               option={displayOption}
               ariaLabel={title}
+              disableAnimation={disableAnimation}
               onReady={(instance) => {
                 inlineRef.current = instance;
+                if (!instance) onChartReadyRef.current?.(false);
+              }}
+              onRendered={() => {
+                onChartReadyRef.current?.(true);
               }}
               onPointClick={
                 handlePointDrillDown ? (p) => handlePointDrillDown(p, false) : undefined

@@ -76,7 +76,29 @@ describe("renderSystemPrompt", () => {
     expect(defaultPrompt).not.toContain("[[report:");
     expect(defaultPrompt).not.toContain("[[artifact:");
     expect(defaultPrompt).not.toContain("read_attachment");
+    expect(defaultPrompt).not.toContain("capture_visual");
     expect(defaultPrompt).not.toContain("读取技能目录文档");
+  });
+
+  it("includes capture_visual guidance only when visualCapture and visualization are enabled", () => {
+    const visionPrompt = renderSystemPrompt({
+      datasourceName: "销售库",
+      datasourceType: "mysql",
+      database: "sales",
+      capabilities: { visualization: true, visualCapture: true },
+      now,
+    });
+    expect(visionPrompt).toContain("capture_visual");
+    expect(visionPrompt).toContain("NO_ACTIVE_VIEWPORT");
+
+    const disabledVisPrompt = renderSystemPrompt({
+      datasourceName: "销售库",
+      datasourceType: "mysql",
+      database: "sales",
+      capabilities: { visualization: false, visualCapture: true },
+      now,
+    });
+    expect(disabledVisPrompt).not.toContain("capture_visual");
   });
 
   it("controls skill read guidance via capabilities.skills", () => {

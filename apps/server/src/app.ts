@@ -26,6 +26,7 @@ import { conversationFileRoutes } from "./routes/conversation-files.js";
 import { fileDatasetRoutes } from "./routes/file-datasets.js";
 import { FILE_MAX_FILES_PER_UPLOAD, FILE_MAX_SIZE_BYTES } from "./services/file-import.js";
 import { questionRoutes } from "./routes/questions.js";
+import { visualCaptureRoutes } from "./routes/visual-captures.js";
 import { artifactRoutes } from "./routes/artifacts.js";
 import { runRoutes } from "./routes/runs.js";
 import { reportRoutes } from "./routes/reports.js";
@@ -281,6 +282,7 @@ export async function buildApp({
     getRuntime: () => modelRuntime.get(),
   });
   await app.register(questionRoutes, { db, runtime: agentRuntime });
+  await app.register(visualCaptureRoutes, { db, runtime: agentRuntime });
   await app.register(artifactRoutes, { db, artifacts });
   await app.register(reportRoutes, { db, artifacts });
   await app.register(dashboardRoutes, { config, db, pools, artifacts, drivers });

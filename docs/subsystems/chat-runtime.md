@@ -10,6 +10,7 @@
 | 单会话队列 | 串行执行 run、保留 Pi 会话、中止/释放 | [`ConversationRuntime`](../../apps/server/src/agent/runtime.ts) |
 | 会话 | 解析模型/资源、构建工具与能力模块、绑定扩展 | [`session.ts`](../../apps/server/src/agent/session.ts)、[`resources.ts`](../../apps/server/src/agent/resources.ts)、[`capabilities.ts`](../../apps/server/src/agent/capabilities.ts)、[`prompt.ts`](../../apps/server/src/agent/prompt.ts)、[`agent/prompts/`](../../agent/prompts/README.md)、[`model-capabilities.ts`](../../apps/server/src/services/model-capabilities.ts) |
 | 事件桥 | 把 Pi 事件转换成共享 `RunEvent`、持久化、发布 | [`event-bridge.ts`](../../apps/server/src/agent/event-bridge.ts)、[`event-bus.ts`](../../apps/server/src/agent/event-bus.ts) |
+| 视觉截图桥接 | 挂起 `capture_visual`、下发瞬态截图指令、接收浏览器回传 | [`visual-capture-bridge.ts`](../../apps/server/src/agent/visual-capture-bridge.ts)、[`capture-visual.ts`](../../apps/server/src/agent/tools/capture-visual.ts)、[`visual-captures.ts`](../../apps/server/src/routes/visual-captures.ts) |
 | 附件解析与存储 | 校验并解析 Word/PDF/文本/图片、按需渲染 PDF 页图、注入本轮上下文与视觉图 | [`attachment-parser.ts`](../../apps/server/src/services/attachment-parser.ts)、[`attachment-store.ts`](../../apps/server/src/services/attachment-store.ts)、[`attachment-context.ts`](../../apps/server/src/agent/attachment-context.ts)、[`attachments.ts` 工具](../../apps/server/src/agent/tools/attachments.ts) |
 | 回放 | 按序号读取 `run_events` | [`run-events.ts`](../../apps/server/src/db/repositories/run-events.ts) |
 | SSE | 先回放再订阅、保活、清理 | [`runs.ts`](../../apps/server/src/routes/runs.ts) |
@@ -43,6 +44,7 @@
 - **会话模型目录共享与自动思考/视觉能力解析。** 生产入口（[`index.ts`](../../apps/server/src/index.ts)）与 HTTP 路由（[`app.ts`](../../apps/server/src/app.ts)）共享同一个 `ModelRuntimeManager`，后台增删改模型服务后通过 `invalidate()` 立即对后续会话生效，无需重启；`ConversationRuntime` 按规范键 `provider::id` 比对活跃会话模型（兼容测试中的裸 `id`），避免多轮对话每轮误判重建会话。模型思考能力（`reasoning` 与 `thinkingLevels`）及视觉多模态能力（`vision`）由 [`model-capabilities.ts`](../../apps/server/src/services/model-capabilities.ts) 按「已保存/管理员覆写 → 上游 `/models` 元数据 → Pi 内置模型目录 → 模型 ID 家族启发式」自动推导（未知模型 `vision` 默认 `false`），由 `syncModelCatalog` 写入 `data/agent/models.json`（含 `thinkingLevelMap` 与 `input: ["text", "image"] | ["text"]`），经 `GET /api/models` 暴露给前端并在 Pi `AgentSession` 内按能力钳制思考等级与多模态看图行为。
 - **队列满是对客户端可见的错误。** 路由把 run 标记为失败并返回稳定错误码；不要静默丢弃消息。
 - **建议追问独立于 `run_events`。** `GET /api/runs/:id/suggestions` 校验运行归属与 `runScopeVisible` 后，用无工具、关闭思考的独立会话生成最多 3 条追问并缓存到 `runs.suggestions_json`（同 `runId` 并发去重）；仅针对成功的聊天轮次按需触发，不向 `run_events` 追加事件以保持 `run_end` 为终止事件，也不在定时任务或错误/中止轮次额外调用模型。
+- **通用视觉截图桥接（瞬态 SSE + 离线/纯文本降级）。** `capture_visual` 仅在启用可视化且 `modelSupportsVision === true` 时注册（[`capabilities.ts`](../../apps/server/src/agent/capabilities.ts)）：`kind = "image"` 静态图直接由服务端读取 PNG 返回；其余受控目标（`artifact`、`mermaid`、`report`、`custom`）通过 [`VisualCaptureBridge`](../../apps/server/src/agent/visual-capture-bridge.ts) 向 `RunEventBus` 发送 `ephemeral: true` 的 `visual_capture_request` 事件（不写入 `run_events` 也不进开放平台 SSE，SSE 重连补发仍在等待的请求），前端捕获后经 `POST /api/runs/:id/visual-captures/:requestId`（校验属主、2 MB 上限与 Magic Bytes，同 `requestId` 先到生效）回传图片。只有 `GET /api/runs/:id/stream` 会计入活跃浏览器客户端；无在线浏览器（定时任务、开放平台、页面已关闭）在宽限窗口后快速返回 `NO_ACTIVE_VIEWPORT` 降级，不阻塞会话队列。
 
 ## 失败行为
 
@@ -58,6 +60,9 @@ pnpm exec vitest run apps/server/test/runtime.test.ts \
   apps/server/test/agent-e2e.test.ts \
   apps/server/test/event-bridge.test.ts \
   apps/server/test/runs-sse.test.ts \
+  apps/server/test/visual-capture-bridge.test.ts \
+  apps/server/test/capture-visual-tool.test.ts \
+  apps/server/test/visual-captures-api.test.ts \
   apps/server/test/conversations-api.test.ts
 ```
 

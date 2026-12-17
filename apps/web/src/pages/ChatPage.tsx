@@ -27,6 +27,7 @@ import { ConversationSidebar } from "../components/chat/ConversationSidebar";
 import { FileTablesDialog } from "../components/chat/FileTablesDialog";
 import { PinToDashboardDialog } from "../components/chat/PinToDashboardDialog";
 import { MessageList } from "../components/chat/MessageList";
+import { VisualCaptureHost } from "../components/chat/VisualCaptureHost";
 import type { ModelPickerStatus } from "../components/chat/ModelPicker";
 import { ShareDialog } from "../components/ShareDialog";
 import { PageSpinner } from "../components/ui/spinner";
@@ -1775,6 +1776,12 @@ export default function ChatPage() {
       <AttachmentPreviewDialog
         attachmentId={previewAttachmentId}
         onClose={() => setPreviewAttachmentId(null)}
+      />
+      <VisualCaptureHost
+        runId={activeRunId}
+        requests={stream.state.visualCaptures}
+        streamCharts={stream.state.charts}
+        onHandled={stream.dismissVisualCapture}
       />
     </AppShell>
   );

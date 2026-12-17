@@ -22,6 +22,7 @@ import { resolveConversationModel } from "./model-runtime.js";
 import { resolveAgentCapabilities } from "./capabilities.js";
 import { createConversationResources } from "./resources.js";
 import type { QuestionBridge } from "./question-bridge.js";
+import type { VisualCaptureBridge } from "./visual-capture-bridge.js";
 import type { ScriptSandboxRunner } from "./skill-sandbox.js";
 import type { AgentToolContext } from "./tools/context.js";
 import { buildAgentTools } from "./tools/index.js";
@@ -52,6 +53,7 @@ export interface CreateConversationSessionInput {
   drivers?: DriverRegistry;
   sandboxRunner?: ScriptSandboxRunner;
   questionBridge: QuestionBridge;
+  visualCaptureBridge?: VisualCaptureBridge;
   extraInstructions?: string;
 }
 
@@ -125,10 +127,12 @@ export async function createConversationSession(
 
   const providerIds = enabledProviderIds(input.db);
   const model = resolveConversationModel(input.runtime, conversation.modelId, providerIds);
+  const modelSupportsVision = Array.isArray(model.input) && model.input.includes("image");
   const capabilities = resolveAgentCapabilities({
     canUseSkills: input.canUseSkills,
     skillsDir: input.skillsDir,
     visualization: true,
+    modelSupportsVision,
     canCreateReports: input.canCreateReports,
     canExportData: input.canExportData,
     canRunSkillScripts: input.canRunSkillScripts,
@@ -168,6 +172,7 @@ export async function createConversationSession(
     artifacts: input.artifacts,
     drivers,
     ...(input.sandboxRunner ? { sandboxRunner: input.sandboxRunner } : {}),
+    ...(input.visualCaptureBridge ? { visualCaptureBridge: input.visualCaptureBridge } : {}),
     userId: input.userId,
     conversationId: conversation.id,
     datasourceId,
@@ -175,7 +180,7 @@ export async function createConversationSession(
     runId: "",
     // Without skills the read tool stays inside the empty conversation workspace.
     skillsDir: input.skillsDir ?? workspaceDir,
-    modelSupportsVision: Array.isArray(model.input) && model.input.includes("image"),
+    modelSupportsVision,
     canRunCodeAnalysis: capabilities.codeAnalysis,
   };
 
@@ -200,6 +205,7 @@ export async function createConversationSession(
       canExportData: capabilities.excelExport,
       canRunSkillScripts: capabilities.skillScripts,
       canRunCodeAnalysis: capabilities.codeAnalysis,
+      canCaptureVisual: capabilities.visualCapture,
     }),
   });
   input.questionBridge.bind(eventBus);

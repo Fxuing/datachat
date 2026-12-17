@@ -6,6 +6,8 @@ export interface LiveRunEvent {
   conversationId: string;
   seq: number;
   createdAt: number;
+  /** True for transient control frames (e.g. visual capture requests) not persisted to `run_events`. */
+  ephemeral?: boolean;
   event: RunEvent;
 }
 

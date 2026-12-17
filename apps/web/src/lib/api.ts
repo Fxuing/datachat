@@ -1033,6 +1033,32 @@ export function answerQuestion(
   );
 }
 
+export type SubmitVisualCapturePayload =
+  | {
+      ok: true;
+      mimeType: "image/png" | "image/jpeg" | "image/webp";
+      dataBase64: string;
+      width?: number;
+      height?: number;
+      source?: "live" | "offscreen";
+    }
+  | {
+      ok: false;
+      code?: string;
+      message?: string;
+    };
+
+export function submitVisualCapture(
+  runId: string,
+  requestId: string,
+  payload: SubmitVisualCapturePayload,
+): Promise<void> {
+  return apiRequest(`/api/runs/${runId}/visual-captures/${encodeURIComponent(requestId)}`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
 export interface SemanticMetric {
   id: string;
   datasourceId: string;

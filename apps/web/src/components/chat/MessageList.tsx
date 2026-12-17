@@ -1007,6 +1007,7 @@ export function MessageList({
                     title={chart.title}
                     option={chartOptionFromSpec(chart.spec)}
                     points={chart.points}
+                    captureId={chart.chartArtifactId}
                     onDrillDown={onDrillDownChart}
                   />
                 ) : null;
@@ -1019,6 +1020,7 @@ export function MessageList({
                       title={chart.title}
                       option={chartOptionFromSpec(chart.spec)}
                       points={chart.points}
+                      captureId={chart.chartArtifactId}
                       onDrillDown={onDrillDownChart}
                     />
                   ))}

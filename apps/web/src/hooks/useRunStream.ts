@@ -29,6 +29,7 @@ const RUN_EVENT_TYPES = [
   "report",
   "question",
   "question_resolved",
+  "visual_capture_request",
   "retry",
   "compaction",
   "usage",
@@ -50,6 +51,7 @@ export interface UseRunStreamResult {
   /** True while the run is queued or executing. */
   active: boolean;
   stop: () => void;
+  dismissVisualCapture: (requestId: string) => void;
 }
 
 /**
@@ -96,14 +98,15 @@ export function useRunStream({ runId, conversationId }: UseRunStreamOptions): Us
           } catch {
             return;
           }
-          const seq = Number.parseInt(message.lastEventId, 10);
+          const isEphemeral = type === "visual_capture_request";
+          const parsedSeq = isEphemeral ? 0 : Number.parseInt(message.lastEventId, 10);
           dispatch({
             type: "event",
-            seq: Number.isFinite(seq) ? seq : 0,
+            seq: Number.isFinite(parsedSeq) ? parsedSeq : 0,
             event: { type, payload } as RunEvent,
           });
-          if (Number.isFinite(seq) && seq > lastSeqRef.current) {
-            lastSeqRef.current = seq;
+          if (!isEphemeral && Number.isFinite(parsedSeq) && parsedSeq > lastSeqRef.current) {
+            lastSeqRef.current = parsedSeq;
           }
           if (type === "run_end") {
             finished = true;
@@ -153,9 +156,14 @@ export function useRunStream({ runId, conversationId }: UseRunStreamOptions): Us
     });
   }, [runId]);
 
+  const dismissVisualCapture = useCallback((requestId: string) => {
+    dispatch({ type: "dismiss_visual_capture", requestId });
+  }, []);
+
   return {
     state,
     active: state.status === "queued" || state.status === "running",
     stop,
+    dismissVisualCapture,
   };
 }

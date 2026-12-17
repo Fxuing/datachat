@@ -20,6 +20,7 @@
 | 报告卡片 | 对话内一键离线/离屏导出 Word/HTML/Markdown 与详情跳转 | [`ReportCard.tsx`](../../apps/web/src/components/chat/ReportCard.tsx)、[`report-offscreen-export.ts`](../../apps/web/src/lib/report-offscreen-export.ts) |
 | 会话导出 | 顶栏导出离线 HTML（图表 PNG、结果预览表、Mermaid、SQL 与可展开完整报告）或 Markdown | [`conversation-html-export.ts`](../../apps/web/src/lib/conversation-html-export.ts)、[`conversation-export.ts`](../../apps/web/src/lib/conversation-export.ts) |
 | 图表 | 渲染校验后的图表 spec、前端免重跑切图/排序与明细表 | [`ChartCard.tsx`](../../apps/web/src/components/chat/ChartCard.tsx)、[`chart-option.ts`](../../apps/web/src/lib/chart-option.ts) |
+| 通用视觉截图 | 活卡片优先截图与隐藏离屏舞台渲染调度（支持扩展卡片/WebGL） | [`VisualCaptureHost.tsx`](../../apps/web/src/components/chat/VisualCaptureHost.tsx)、[`visual-capture/`](../../apps/web/src/lib/visual-capture/index.ts) |
 | 报告 | 报告 artifact 卡片/链接 | [`ReportPage.tsx`](../../apps/web/src/pages/ReportPage.tsx) |
 | 建议追问 | 输入框上方的追问胶囊、点击直发与按轮次隐藏 | [`SuggestedQuestions.tsx`](../../apps/web/src/components/chat/SuggestedQuestions.tsx) |
 | 对话附件与预览 | 输入框 `+` / 拖拽 / 粘贴上传、无视觉告警与一键切模型、附件预览与会话附件抽屉 | [`Composer.tsx`](../../apps/web/src/components/chat/Composer.tsx)、[`AttachmentPreviewDialog.tsx`](../../apps/web/src/components/chat/AttachmentPreviewDialog.tsx)、[`ConversationAttachmentsDialog.tsx`](../../apps/web/src/components/chat/ConversationAttachmentsDialog.tsx) |
@@ -75,6 +76,7 @@ Mermaid 代码块由 `MermaidDiagram`（[`MermaidDiagram.tsx`](../../apps/web/sr
 - 未知 `excel` id 在历史消息中显示「Excel 文件不可用」，未知 `report` id 在卡片拉取失败时显示「报告不可用」，二者在流式输出期间均保持隐藏直至结束。
 - 使用共享 `Button`/`Dialog`/`Sheet`/`ConfirmDialog` 原语，不在业务操作中调用原生 `window.confirm`；原生 `title` 只通过 `Tooltip` 组件使用；纯图标按钮要有可访问名称。
 - **建议追问栏**：位于 `Composer` 正上方（胶囊标签样式），仅在当前存在 `chat.use` 权限、流与重试已结束、无待回答 `QuestionCard` 且最后一条消息为成功轮次（`status === "ok"`）时显示。若 `latestMessage.suggestions === null` 且模型已配置，前端通过 `GET /api/runs/:id/suggestions` 按需懒加载一次并依赖服务端缓存（`runs.suggestions_json`）；点击任意建议会立即发起追问，点击隐藏按轮次收起（下一轮新回复出现时重新展示）。
+- **通用视觉截图舞台（活卡片优先 + 离屏 React 兜底）**：流式执行期间可见聊天流因 `chartsReady === false` 尚未挂载本轮卡片，[`VisualCaptureHost.tsx`](../../apps/web/src/components/chat/VisualCaptureHost.tsx) 在收到瞬态 `visual_capture_request` 时先查找已通过 `useVisualCaptureTarget` 注册且可见的活卡片 DOM（支持 `waitUntilReady` 与 `snapshotCanvases` 替换 WebGL `<canvas>`），未挂载时按 target/kind 从 [`registerVisualRenderer`](../../apps/web/src/lib/visual-capture/registry.ts) 解析对应离屏渲染器（内置 `artifact:chart`、`artifact:image`、`mermaid`、`report`；Mapbox 等扩展卡片只需注册对应渲染器与可选 WebGL 快照钩子）在屏幕外容器（`left: -99999px`，绝不使用 `display: none`）临时挂载、经 `modern-screenshot` 截图并上传后立即卸载，并在 `run_end` 时清理待处理队列。
 
 ## 失败行为
 
@@ -90,6 +92,9 @@ Mermaid 代码块由 `MermaidDiagram`（[`MermaidDiagram.tsx`](../../apps/web/sr
 ```bash
 pnpm --filter @datachat/web exec vitest run \
   src/lib/report-markdown.test.ts \
+  src/lib/run-events.test.ts \
+  src/lib/visual-capture/registry.test.ts \
+  src/components/chat/VisualCaptureHost.test.tsx \
   src/components/chat/MessageItem.test.tsx \
   src/components/chat/MessageList.test.tsx \
   src/components/chat/ConversationSidebar.test.tsx \

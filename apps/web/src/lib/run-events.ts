@@ -5,6 +5,7 @@ import type {
   RunEvent,
   RunMemory,
   RunSemanticContext,
+  VisualCaptureRequestPayload,
 } from "@datachat/shared";
 
 export type RunStatusValue = "idle" | "queued" | "running" | "ok" | "error" | "aborted";
@@ -141,6 +142,7 @@ export interface RunStreamState {
   codeAnalyses: RunCodeAnalysisState[];
   reports: RunReportState[];
   questions: RunQuestionState[];
+  visualCaptures: VisualCaptureRequestPayload[];
   contextUsage: RunContextUsage | null;
   usage: RunUsage | null;
   startedAt: number | null;
@@ -169,6 +171,7 @@ export const initialRunStreamState: RunStreamState = {
   codeAnalyses: [],
   reports: [],
   questions: [],
+  visualCaptures: [],
   contextUsage: null,
   usage: null,
   startedAt: null,
@@ -184,6 +187,7 @@ export type RunStreamAction =
   | { type: "reset" }
   | { type: "connection"; connection: RunConnection }
   | { type: "event"; seq: number; event: RunEvent }
+  | { type: "dismiss_visual_capture"; requestId: string }
   | { type: "failure"; message: string };
 
 
@@ -252,6 +256,13 @@ export function runStreamReducer(
   switch (action.type) {
     case "reset":
       return initialRunStreamState;
+    case "dismiss_visual_capture":
+      return {
+        ...state,
+        visualCaptures: state.visualCaptures.filter(
+          (item) => item.requestId !== action.requestId,
+        ),
+      };
     case "connection":
       return { ...state, connection: action.connection };
     case "failure":
@@ -410,6 +421,15 @@ export function runStreamReducer(
               (item) => item.toolCallId !== event.payload.toolCallId,
             ),
           };
+        case "visual_capture_request":
+          return {
+            ...base,
+            visualCaptures: state.visualCaptures.some(
+              (item) => item.requestId === event.payload.requestId,
+            )
+              ? state.visualCaptures
+              : [...state.visualCaptures, event.payload],
+          };
         case "retry":
           return {
             ...base,
@@ -442,6 +462,7 @@ export function runStreamReducer(
             ...base,
             status: event.payload.status,
             queuePosition: null,
+            visualCaptures: [],
             error: event.payload.error ?? null,
             durationMs:
               base.startedAt !== null ? Math.max(0, Date.now() - base.startedAt) : null,

@@ -97,7 +97,17 @@ function useIsDark(): boolean {
 }
 
 /** Renders a ```mermaid fence as an inline figure, with fullscreen zoom/pan and source toggle. */
-export const MermaidDiagram = memo(function MermaidDiagram({ source }: { source: string }) {
+export const MermaidDiagram = memo(function MermaidDiagram({
+  source,
+  immediate = false,
+  onRenderState,
+}: {
+  source: string;
+  immediate?: boolean;
+  onRenderState?: (state: { status: "ready" | "error"; error?: string }) => void;
+}) {
+  const onRenderStateRef = useRef(onRenderState);
+  onRenderStateRef.current = onRenderState;
   const [svg, setSvg] = useState<string | null>(() => {
     if (typeof document === "undefined") return null;
     const dark = document.documentElement.classList.contains("dark");
@@ -130,30 +140,45 @@ export const MermaidDiagram = memo(function MermaidDiagram({ source }: { source:
     if (cached) {
       setSvg(cached);
       setFailed(false);
+      onRenderStateRef.current?.({ status: "ready" });
       return;
     }
 
     let cancelled = false;
+    const render = async () => {
+      try {
+        const rendered = await renderMermaidSvg(source, { dark, id: idRef.current });
+        if (cancelled) return;
+        setSvg(rendered);
+        setFailed(false);
+        onRenderStateRef.current?.({ status: "ready" });
+      } catch (error) {
+        if (cancelled) return;
+        console.warn("mermaid diagram could not be rendered", error);
+        setFailed(true);
+        onRenderStateRef.current?.({
+          status: "error",
+          error: error instanceof Error ? error.message : "Mermaid 图表语法错误",
+        });
+      }
+    };
+
+    if (immediate) {
+      void render();
+      return () => {
+        cancelled = true;
+      };
+    }
+
     const timer = window.setTimeout(() => {
-      void (async () => {
-        try {
-          const rendered = await renderMermaidSvg(source, { dark, id: idRef.current });
-          if (cancelled) return;
-          setSvg(rendered);
-          setFailed(false);
-        } catch (error) {
-          if (cancelled) return;
-          console.warn("mermaid diagram could not be rendered", error);
-          setFailed(true);
-        }
-      })();
+      void render();
     }, RENDER_DELAY_MS);
 
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [source, dark]);
+  }, [source, dark, immediate]);
 
   const naturalSize = useMemo(() => (svg ? parseSvgNaturalSize(svg) : null), [svg]);
 

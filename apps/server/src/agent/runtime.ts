@@ -1,5 +1,10 @@
 import type { AgentSession, ModelRuntime } from "@earendil-works/pi-coding-agent";
-import type { RunAttachment, RunEvent, RunSemanticContext } from "@datachat/shared";
+import type {
+  RunAttachment,
+  RunEvent,
+  RunSemanticContext,
+  VisualCaptureRequestPayload,
+} from "@datachat/shared";
 import { buildAttachmentTurnContext } from "./attachment-context.js";
 import { resolveUserAccess } from "../auth/access.js";
 import { isMemoryEnabled } from "../db/repositories/user-memories.js";
@@ -30,6 +35,11 @@ import {
   resolveChatModel,
 } from "./model-runtime.js";
 import { QuestionBridge, type AskUserAnswerInput, type AskUserAnswerVerdict } from "./question-bridge.js";
+import {
+  VisualCaptureBridge,
+  type VisualCaptureSubmission,
+  type VisualCaptureSubmitVerdict,
+} from "./visual-capture-bridge.js";
 import type { ConversationPermissions } from "./resources.js";
 import { createConversationSession } from "./session.js";
 import { createSkillSandboxRunner, type ScriptSandboxRunner } from "./skill-sandbox.js";
@@ -66,6 +76,7 @@ export type ConversationSessionFactory = (input: {
   userId: string;
   runId: string;
   questionBridge: QuestionBridge;
+  visualCaptureBridge: VisualCaptureBridge;
   permissions: ConversationPermissions;
   /** Memories injected into a turn, forwarded to the run's trace. */
   onMemoryUsed?: (items: MemoryUsageItem[]) => void;
@@ -82,6 +93,8 @@ export interface ConversationRuntimeOptions {
   userId: string;
   bus: RunEventBus;
   createSession: ConversationSessionFactory;
+  /** Reports whether any Web browser SSE client is currently attached to this conversation. */
+  hasWebClient?: () => boolean;
   /** Resolved by the runtime from the owner's roles when omitted. */
   permissions?: ConversationPermissions;
   /** Optional app-level extra instructions (Open Platform scenario customization). */
@@ -171,6 +184,7 @@ export class ConversationRuntime {
   private readonly createSession: ConversationSessionFactory;
   private readonly onRunComplete: ((runId: string) => void) | undefined;
   private readonly now: () => number;
+  private readonly hasWebClient: () => boolean;
   private readonly sessionPermissions: ConversationPermissions;
   private readonly extraInstructions: string | undefined;
 
@@ -184,6 +198,7 @@ export class ConversationRuntime {
   private sessionBundle: SessionBundle | undefined;
   private sessionPromise: Promise<SessionBundle> | undefined;
   private questionBridge: QuestionBridge | undefined;
+  private visualCaptureBridge: VisualCaptureBridge | undefined;
   private activeSettled: Promise<void> | undefined;
   private disposePromise: Promise<void> | undefined;
   private disposed = false;
@@ -200,6 +215,7 @@ export class ConversationRuntime {
     this.createSession = options.createSession;
     this.onRunComplete = options.onRunComplete;
     this.now = options.now ?? Date.now;
+    this.hasWebClient = options.hasWebClient ?? (() => false);
     this.sessionPermissions =
       options.permissions ?? resolveConversationPermissions(options.db, options.userId);
     this.extraInstructions = options.extraInstructions;
@@ -244,6 +260,7 @@ export class ConversationRuntime {
   abort(runId: string): boolean {
     if (this.activeJob?.runId === runId) {
       this.abortRequested = true;
+      this.visualCaptureBridge?.clear(runId);
       const session = this.sessionBundle?.session;
       if (session) void session.abort().catch(() => undefined);
       return true;
@@ -425,6 +442,7 @@ export class ConversationRuntime {
         userId: this.userId,
         runId,
         questionBridge: this.getQuestionBridge(),
+        visualCaptureBridge: this.getVisualCaptureBridge(),
         permissions: this.sessionPermissions,
         ...(this.extraInstructions ? { extraInstructions: this.extraInstructions } : {}),
         // The memory extension runs inside `session.prompt`, so the job that is
@@ -455,6 +473,8 @@ export class ConversationRuntime {
     this.sessionPromise = undefined;
     this.questionBridge?.dispose();
     this.questionBridge = undefined;
+    this.visualCaptureBridge?.dispose();
+    this.visualCaptureBridge = undefined;
     if (!bundle) return;
     await bundle.session.abort().catch(() => undefined);
     try {
@@ -492,6 +512,50 @@ export class ConversationRuntime {
     return this.questionBridge?.answer(toolCallId, input);
   }
 
+  private getVisualCaptureBridge(): VisualCaptureBridge {
+    if (this.visualCaptureBridge) return this.visualCaptureBridge;
+    this.visualCaptureBridge = new VisualCaptureBridge({
+      hasWebClient: () => this.hasWebClient(),
+      onRequest: (runId, payload) => {
+        this.emitEphemeralEvent(runId, {
+          type: "visual_capture_request",
+          payload,
+        });
+      },
+    });
+    return this.visualCaptureBridge;
+  }
+
+  onWebClientAttached(): void {
+    this.visualCaptureBridge?.onWebClientAttached();
+  }
+
+  getPendingVisualCaptures(runId: string): VisualCaptureRequestPayload[] {
+    return this.visualCaptureBridge?.listPending(runId) ?? [];
+  }
+
+  submitVisualCapture(
+    runId: string,
+    requestId: string,
+    submission: VisualCaptureSubmission,
+  ): VisualCaptureSubmitVerdict {
+    if (!this.visualCaptureBridge) {
+      return { accepted: false, code: "NOT_FOUND", message: "截图请求不存在或已完成" };
+    }
+    return this.visualCaptureBridge.submitResult(runId, requestId, submission);
+  }
+
+  private emitEphemeralEvent(runId: string, event: RunEvent): void {
+    this.bus.publish({
+      runId,
+      conversationId: this.conversationId,
+      seq: 0,
+      createdAt: this.now(),
+      ephemeral: true,
+      event,
+    });
+  }
+
   private emitEvent(runId: string, event: RunEvent): void {
     try {
       const { seq, createdAt } = appendRunEvent(this.db, {
@@ -520,6 +584,7 @@ export class ConversationRuntime {
   ): void {
     if (this.finalized.has(runId)) return;
     this.questionBridge?.clear();
+    this.visualCaptureBridge?.clear(runId);
     this.emitEvent(runId, {
       type: "run_end",
       payload: error ? { status, error } : { status },
@@ -559,6 +624,7 @@ export class ConversationRuntime {
 
   private async doDispose(): Promise<void> {
     this.disposed = true;
+    this.visualCaptureBridge?.dispose();
     for (const job of this.queue.splice(0)) this.endRun(job.runId, "aborted");
 
     const session = this.sessionBundle?.session;
@@ -639,6 +705,7 @@ export class RuntimeManager {
   private readonly now: () => number;
   private readonly runtimes = new Map<string, ConversationRuntime>();
   private readonly disposing = new Map<string, Promise<void>>();
+  private readonly webClientCounts = new Map<string, number>();
   private readonly sweeper: NodeJS.Timeout | undefined;
   private modelRuntimePromise: Promise<ModelRuntime> | undefined;
   private shutdownPromise: Promise<void> | undefined;
@@ -666,6 +733,7 @@ export class RuntimeManager {
         userId,
         permissions,
         questionBridge,
+        visualCaptureBridge,
         onMemoryUsed,
         onSemanticUsed,
         extraInstructions,
@@ -713,6 +781,7 @@ export class RuntimeManager {
           ...(this.drivers ? { drivers: this.drivers } : {}),
           ...(this.sandboxRunner ? { sandboxRunner: this.sandboxRunner } : {}),
           questionBridge,
+          visualCaptureBridge,
           ...(extraInstructions ? { extraInstructions } : {}),
         });
       });
@@ -778,6 +847,7 @@ export class RuntimeManager {
       userId,
       bus: this.bus,
       createSession: this.createSession,
+      hasWebClient: () => this.hasWebClient(conversation.id),
       ...(options?.permissions ? { permissions: options.permissions } : {}),
       ...(options?.extraInstructions ? { extraInstructions: options.extraInstructions } : {}),
       onRunComplete: this.onRunComplete,
@@ -798,6 +868,47 @@ export class RuntimeManager {
     input: AskUserAnswerInput,
   ): AskUserAnswerVerdict | undefined {
     return this.runtimes.get(conversationId)?.answerQuestion(toolCallId, input);
+  }
+
+  attachVisualCaptureClient(conversationId: string): () => void {
+    const next = (this.webClientCounts.get(conversationId) ?? 0) + 1;
+    this.webClientCounts.set(conversationId, next);
+    this.runtimes.get(conversationId)?.onWebClientAttached();
+    let detached = false;
+    return () => {
+      if (detached) return;
+      detached = true;
+      const current = this.webClientCounts.get(conversationId) ?? 0;
+      if (current <= 1) {
+        this.webClientCounts.delete(conversationId);
+      } else {
+        this.webClientCounts.set(conversationId, current - 1);
+      }
+    };
+  }
+
+  hasWebClient(conversationId: string): boolean {
+    return (this.webClientCounts.get(conversationId) ?? 0) > 0;
+  }
+
+  getPendingVisualCaptures(
+    conversationId: string,
+    runId: string,
+  ): VisualCaptureRequestPayload[] {
+    return this.runtimes.get(conversationId)?.getPendingVisualCaptures(runId) ?? [];
+  }
+
+  submitVisualCapture(
+    conversationId: string,
+    runId: string,
+    requestId: string,
+    submission: VisualCaptureSubmission,
+  ): VisualCaptureSubmitVerdict {
+    const runtime = this.runtimes.get(conversationId);
+    if (!runtime) {
+      return { accepted: false, code: "NOT_FOUND", message: "会话运行已结束" };
+    }
+    return runtime.submitVisualCapture(runId, requestId, submission);
   }
 
   async remove(conversationId: string): Promise<void> {

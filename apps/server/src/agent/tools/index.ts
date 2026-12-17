@@ -7,6 +7,7 @@ import { createExcelTool } from "./create-excel.js";
 import { createInspectExcelTool } from "./inspect-excel.js";
 import { createListArtifactsTool } from "./list-artifacts.js";
 import { createMakeChartTool } from "./make-chart.js";
+import { createCaptureVisualTool } from "./capture-visual.js";
 import { createPythonAnalyzeTool } from "./python-analyze.js";
 import { createReportTool } from "./create-report.js";
 import { createRunSkillScriptTool } from "./run-skill-script.js";
@@ -31,6 +32,8 @@ export interface AgentToolOptions {
   canRunSkillScripts?: boolean;
   /** Fail closed: only `analysis.code.run` + enabled sandbox exposes `python_analyze`. */
   canRunCodeAnalysis?: boolean;
+  /** Fail closed: only vision-capable sessions with visualization enabled expose `capture_visual`. */
+  canCaptureVisual?: boolean;
 }
 
 export function buildAgentTools(
@@ -71,6 +74,9 @@ export function buildAgentTools(
     Boolean(ctx.sandboxRunner)
   ) {
     tools.push(createPythonAnalyzeTool(ctx) as ToolDefinition);
+  }
+  if (options.canCaptureVisual === true) {
+    tools.push(createCaptureVisualTool(ctx) as ToolDefinition);
   }
   return tools;
 }

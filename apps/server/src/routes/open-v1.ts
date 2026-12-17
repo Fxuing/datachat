@@ -252,7 +252,7 @@ export async function openV1Routes(app: FastifyInstance, opts: OpenV1RouteOption
     };
 
     unsubscribe = opts.runtime.bus.subscribe(input.conversationId, (event) => {
-      if (event.runId !== input.runId || finished) return;
+      if (event.runId !== input.runId || finished || event.ephemeral) return;
       if (!live) {
         buffered.push(event);
         return;

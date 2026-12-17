@@ -26,6 +26,7 @@
     "highlight.js": "^11.11.1",
     "lucide-react": "^0.469.0",
     "mermaid": "^12.3.0",
+    "modern-screenshot": "^4.7.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-markdown": "^9.0.3",

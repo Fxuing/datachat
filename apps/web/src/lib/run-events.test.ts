@@ -316,4 +316,39 @@ describe("runStreamReducer", () => {
     );
     expect(failed).toMatchObject({ status: "error", error: "执行失败", connection: "closed" });
   });
+
+  it("queues ephemeral visual capture requests at seq 0, dedupes, dismisses, and clears on run_end", () => {
+    let state = apply(initialRunStreamState, 1, {
+      type: "run_start",
+      payload: { startedAt: 10 },
+    });
+    const captureEvent: RunEvent = {
+      type: "visual_capture_request",
+      payload: {
+        requestId: "req-1",
+        toolCallId: "tool-1",
+        target: { kind: "artifact", artifactId: "chart-1", artifactKind: "chart" },
+      },
+    };
+    state = apply(state, 0, captureEvent);
+    state = apply(state, 0, captureEvent);
+    expect(state.visualCaptures).toHaveLength(1);
+    expect(state.lastSeq).toBe(1);
+
+    state = runStreamReducer(state, { type: "dismiss_visual_capture", requestId: "req-1" });
+    expect(state.visualCaptures).toHaveLength(0);
+
+    state = apply(state, 0, {
+      type: "visual_capture_request",
+      payload: {
+        requestId: "req-2",
+        toolCallId: "tool-2",
+        target: { kind: "mermaid", source: "graph TD; A-->B;" },
+      },
+    });
+    expect(state.visualCaptures).toHaveLength(1);
+
+    state = apply(state, 2, { type: "run_end", payload: { status: "ok" } });
+    expect(state.visualCaptures).toHaveLength(0);
+  });
 });

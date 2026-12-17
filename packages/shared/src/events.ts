@@ -108,6 +108,38 @@ export const runAttachmentSchema = z.object({
 });
 export type RunAttachment = z.infer<typeof runAttachmentSchema>;
 
+export const visualCaptureTargetSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("artifact"),
+    artifactId: z.string().min(1),
+    artifactKind: z.string().min(1).optional(),
+  }),
+  z.object({
+    kind: z.literal("mermaid"),
+    source: z.string().min(1),
+  }),
+  z.object({
+    kind: z.literal("report"),
+    reportId: z.string().min(1),
+  }),
+  z.object({
+    kind: z.literal("custom"),
+    renderer: z.string().min(1),
+    payload: z.record(z.unknown()).optional(),
+  }),
+]);
+export type VisualCaptureTarget = z.infer<typeof visualCaptureTargetSchema>;
+
+export const visualCaptureRequestPayloadSchema = z.object({
+  requestId: z.string().min(1),
+  toolCallId: z.string().min(1),
+  target: visualCaptureTargetSchema,
+  width: z.number().int().positive().optional(),
+  height: z.number().int().positive().optional(),
+  theme: z.enum(["light", "dark", "auto"]).optional(),
+});
+export type VisualCaptureRequestPayload = z.infer<typeof visualCaptureRequestPayloadSchema>;
+
 export const runEventSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("run_queued"),
@@ -206,6 +238,10 @@ export const runEventSchema = z.discriminatedUnion("type", [
       code: z.string().optional(),
       reason: z.string().optional(),
     }),
+  }),
+  z.object({
+    type: z.literal("visual_capture_request"),
+    payload: visualCaptureRequestPayloadSchema,
   }),
   z.object({
     type: z.literal("context_usage"),

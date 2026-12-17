@@ -7,6 +7,7 @@ import type { QueryLimitsOverride } from "../../services/query-service.js";
 import type { DriverRegistry } from "../../drivers/registry.js";
 import type { PoolRegistry } from "../datasource/pool.js";
 import type { ScriptSandboxRunner } from "../skill-sandbox.js";
+import type { VisualCaptureBridge } from "../visual-capture-bridge.js";
 
 /**
  * Everything a tool may touch. The ids are captured from the conversation/run
@@ -20,6 +21,8 @@ export interface AgentToolContext {
   drivers?: DriverRegistry;
   /** Isolated Python sandbox runner; present only when enabled and configured. */
   sandboxRunner?: ScriptSandboxRunner;
+  /** Optional bridge for requesting browser-rendered visual captures mid-run. */
+  visualCaptureBridge?: VisualCaptureBridge;
   userId: string;
   conversationId: string;
   datasourceId: string | null;

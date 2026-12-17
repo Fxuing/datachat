@@ -43,8 +43,12 @@ export interface EChartProps {
   option: ChartOption | null | undefined;
   className?: string;
   ariaLabel?: string;
+  /** Disable ECharts entrance animations (used by offscreen capture). */
+  disableAnimation?: boolean;
   /** Receives the instance once it is ready; called with null after disposal. */
   onReady?: (instance: EChartsType | null) => void;
+  /** Called after `setOption` completes without error. */
+  onRendered?: () => void;
   /** Called when the user clicks a plotted series data point. */
   onPointClick?: (point: EChartClickPoint) => void;
 }
@@ -219,13 +223,17 @@ export function EChart({
   option,
   className,
   ariaLabel = "图表",
+  disableAnimation = false,
   onReady,
+  onRendered,
   onPointClick,
 }: EChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<EChartsType | null>(null);
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
+  const onRenderedRef = useRef(onRendered);
+  onRenderedRef.current = onRendered;
   const onPointClickRef = useRef(onPointClick);
   onPointClickRef.current = onPointClick;
 
@@ -235,10 +243,11 @@ export function EChart({
   const themeRef = useRef(theme);
   themeRef.current = theme;
   const empty = isEmptyOption(option);
-  const themedOption = useMemo(
-    () => (option ? withChartTheme(option, theme) : option),
-    [option, theme],
-  );
+  const themedOption = useMemo(() => {
+    if (!option) return option;
+    const themed = withChartTheme(option, theme);
+    return disableAnimation ? { ...themed, animation: false } : themed;
+  }, [option, theme, disableAnimation]);
   const [failed, setFailed] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
   const lastOptionRef = useRef(option);
@@ -335,6 +344,7 @@ export function EChart({
     if (empty || !chartRef.current) return;
     try {
       chartRef.current.setOption(themedOption as ChartOption, { notMerge: true });
+      onRenderedRef.current?.();
     } catch {
       setFailed(true);
     }

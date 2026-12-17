@@ -294,6 +294,7 @@ function HistoricalChart({
       title={title}
       option={chartOptionFromSpec(spec)}
       points={artifact.rowCount}
+      captureId={artifact.id}
       onPin={onPin ? () => onPin(artifact, title) : undefined}
       onDrillDown={onDrillDown}
     />
