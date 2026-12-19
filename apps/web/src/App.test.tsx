@@ -93,6 +93,9 @@ describe("app routes", () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input.toString();
       if (url === "/api/auth/me") return jsonResponse({ user, permissions: ["chat.use"], roles: [] });
+      if (url === "/api/asr/config") {
+        return jsonResponse({ enabled: false, model: null, hotkey: "", mode: "batch", streaming: false, maxDurationSeconds: 120, maxSizeBytes: 15 * 1024 * 1024 });
+      }
       if (url === "/api/models") {
         return jsonResponse({ configured: true, models: [model], defaultId: model.id });
       }

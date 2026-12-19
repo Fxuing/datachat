@@ -200,4 +200,44 @@ describe("Composer", () => {
     await browser.click(screen.getByRole("button", { name: "发送" }));
     expect(onSend).toHaveBeenCalledWith("请分析我上传的附件内容", undefined);
   });
+
+  it("hides the voice button when ASR is disabled and shows it when enabled", () => {
+    const { rerender } = render(
+      <Composer
+        conversationReady
+        active={false}
+        canStop={false}
+        models={[]}
+        modelId=""
+        modelPickerDisabled
+        thinkingLevel="off"
+        skills={[]}
+        onModelChange={() => undefined}
+        onThinkingChange={() => undefined}
+        onSend={async () => undefined}
+        onStop={() => undefined}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "语音输入" })).not.toBeInTheDocument();
+
+    rerender(
+      <Composer
+        conversationReady
+        active={false}
+        canStop={false}
+        models={[]}
+        modelId=""
+        modelPickerDisabled
+        thinkingLevel="off"
+        skills={[]}
+        asrEnabled
+        asrModelName="qwen3-asr-1.7b"
+        onModelChange={() => undefined}
+        onThinkingChange={() => undefined}
+        onSend={async () => undefined}
+        onStop={() => undefined}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "语音输入" })).toBeInTheDocument();
+  });
 });

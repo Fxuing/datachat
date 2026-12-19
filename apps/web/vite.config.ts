@@ -28,6 +28,10 @@ export default defineConfig(({ mode }) => {
     server: {
       port: webPort,
       proxy: {
+        "/api/asr/realtime": {
+          target: `http://localhost:${serverPort}`,
+          ws: true,
+        },
         "/api": `http://localhost:${serverPort}`,
       },
     },

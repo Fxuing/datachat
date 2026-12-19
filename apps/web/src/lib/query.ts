@@ -62,6 +62,8 @@ export const queryKeys = {
   audit: (filters: Record<string, unknown>) => ["audit", filters] as const,
   models: ["models"] as const,
   adminSettings: ["admin-settings"] as const,
+  asrConfig: ["asr-config"] as const,
+  adminAsr: ["admin-asr"] as const,
   llmProviders: ["llm-providers"] as const,
   opsMetrics: (days: number) => ["ops-metrics", days] as const,
   opsRetention: ["ops-retention"] as const,

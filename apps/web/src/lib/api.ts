@@ -3486,3 +3486,105 @@ export async function openApiTryRequest(
   }
   return { status: response.status, headers, body: parsed };
 }
+
+export type AsrMode = "batch" | "chunked" | "realtime";
+
+export interface PublicAsrConfig {
+  enabled: boolean;
+  model: string | null;
+  hotkey: string;
+  mode: AsrMode;
+  streaming: boolean;
+  maxDurationSeconds: number;
+  maxSizeBytes: number;
+}
+
+export interface AsrTranscriptionResponse {
+  text: string;
+  language?: string;
+  duration?: number;
+}
+
+export interface AdminAsrConfig {
+  enabled: boolean;
+  configured: boolean;
+  baseUrl: string;
+  hasApiKey: boolean;
+  maskedKey: string;
+  apiKeySource: "db" | "env" | "none";
+  model: string;
+  language: string;
+  prompt: string;
+  hotkey: string;
+  mode: AsrMode;
+  streaming: boolean;
+  maxDurationSeconds: number;
+  maxSizeBytes: number;
+  timeoutMs: number;
+}
+
+export interface AdminAsrPatch {
+  enabled?: boolean;
+  baseUrl?: string | null;
+  apiKey?: string | null;
+  model?: string | null;
+  language?: string | null;
+  prompt?: string | null;
+  hotkey?: string | null;
+  mode?: AsrMode | null;
+  streaming?: boolean;
+}
+
+export interface AdminAsrTestResult {
+  ok: true;
+  models: string[];
+  modelFound: boolean | null;
+  endpoint: string;
+}
+
+export function getAsrConfig(): Promise<PublicAsrConfig> {
+  return apiRequest("/api/asr/config");
+}
+
+export function transcribeAudio(
+  file: File,
+  options: { signal?: AbortSignal } = {},
+): Promise<AsrTranscriptionResponse> {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  return apiRequest("/api/asr/transcribe", {
+    method: "POST",
+    body: form,
+    ...(options.signal ? { signal: options.signal } : {}),
+  });
+}
+
+export function getAdminAsr(): Promise<{ asr: AdminAsrConfig }> {
+  return apiRequest("/api/admin/asr");
+}
+
+export function updateAdminAsr(patch: AdminAsrPatch): Promise<{ asr: AdminAsrConfig }> {
+  return apiRequest("/api/admin/asr", {
+    method: "PUT",
+    body: JSON.stringify(patch),
+  });
+}
+
+export function resetAdminAsr(): Promise<{ asr: AdminAsrConfig }> {
+  return apiRequest("/api/admin/asr/reset", {
+    method: "POST",
+  });
+}
+
+export function testAdminAsr(input: {
+  baseUrl?: string;
+  apiKey?: string;
+  useStoredKey?: boolean;
+  model?: string;
+  mode?: AsrMode;
+}): Promise<AdminAsrTestResult> {
+  return apiRequest("/api/admin/asr/test", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}

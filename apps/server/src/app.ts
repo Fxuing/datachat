@@ -16,6 +16,9 @@ import { adminSkillRoutes } from "./routes/admin-skills.js";
 import { adminMcpRoutes } from "./routes/admin-mcp.js";
 import { adminAuditRoutes } from "./routes/admin-audit.js";
 import { adminSettingsRoutes } from "./routes/admin-settings.js";
+import { asrRoutes } from "./routes/asr.js";
+import { registerAsrRealtimeProxy } from "./routes/asr-realtime.js";
+import type { AsrWebSocketFactory } from "./services/asr.js";
 import { datasourceRoutes } from "./routes/datasources.js";
 import { skillRoutes } from "./routes/skills.js";
 import { datasourceSchemaRoutes } from "./routes/datasource-schema.js";
@@ -90,6 +93,10 @@ export interface BuildAppOptions {
   benchmarkLlmGenerator?: BenchmarkLlmGenerator;
   /** Test seam for datasource online benchmark agent execution. */
   benchmarkAgentRunner?: BenchmarkAgentRunner;
+  /** Test seam for OpenAI-compatible ASR HTTP requests. */
+  asrFetch?: typeof fetch;
+  /** Test seam for OpenAI/vLLM-compatible `/v1/realtime` WebSocket connections. */
+  asrWebSocketFactory?: AsrWebSocketFactory;
 }
 
 export function normalizeOrigin(value: string): string | null {
@@ -135,6 +142,8 @@ export async function buildApp({
   openSyncTimeoutMs,
   benchmarkLlmGenerator,
   benchmarkAgentRunner,
+  asrFetch,
+  asrWebSocketFactory,
 }: BuildAppOptions): Promise<FastifyInstance> {
   const app = Fastify({
     logger: { level: config.logLevel },
@@ -217,6 +226,37 @@ export async function buildApp({
   await app.register(adminMcpRoutes, { db, config, mcpTestTimeoutMs });
   await app.register(adminAuditRoutes, { db });
   await app.register(adminSettingsRoutes, { db, config, getRuntime: () => modelRuntime.get() });
+  await app.register(asrRoutes, {
+    db,
+    config,
+    fetchImpl: asrFetch,
+    webSocketFactory: asrWebSocketFactory,
+  });
+  registerAsrRealtimeProxy({
+    app,
+    db,
+    config,
+    signer,
+    webSocketFactory: asrWebSocketFactory,
+    isAllowedOrigin: (req) => {
+      const candidate =
+        (typeof req.headers.origin === "string" ? req.headers.origin : undefined) ??
+        (typeof req.headers.referer === "string" ? req.headers.referer : undefined);
+      if (!candidate) return true;
+      const origin = normalizeOrigin(candidate);
+      if (!origin) return false;
+      if (trustedOrigins.has(origin)) return true;
+      const host = req.headers.host;
+      const protoHeader = req.headers["x-forwarded-proto"];
+      const protocol =
+        config.trustProxy && typeof protoHeader === "string"
+          ? protoHeader.split(",")[0]!.trim()
+          : (req.socket as { encrypted?: boolean }).encrypted
+            ? "https"
+            : "http";
+      return Boolean(host && isSameOrigin(origin, protocol, host));
+    },
+  });
   await app.register(llmProviderRoutes, { db, config, manager: modelRuntime });
   const artifacts =
     injectedArtifacts ??

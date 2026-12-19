@@ -50,6 +50,7 @@ import {
   deleteConversation,
   deleteFileDataset,
   fetchMe,
+  getAsrConfig,
   getConversation,
   getDatasourceCatalog,
   getRunSuggestions,
@@ -195,6 +196,12 @@ export default function ChatPage() {
   const modelsQuery = useQuery({
     queryKey: queryKeys.models,
     queryFn: listModels,
+  });
+  const asrConfigQuery = useQuery({
+    queryKey: queryKeys.asrConfig,
+    queryFn: getAsrConfig,
+    staleTime: 60_000,
+    retry: false,
   });
   const isNewFileDraft = !conversationId && draftMode === "file";
   const fileDatasetsQuery = useQuery({
@@ -1668,6 +1675,12 @@ export default function ChatPage() {
           }
           onSend={handleSend}
           onStop={stream.stop}
+          asrEnabled={Boolean(canUseChat && asrConfigQuery.data?.enabled)}
+          asrModelName={asrConfigQuery.data?.model ?? null}
+          asrHotkey={asrConfigQuery.data?.hotkey ?? ""}
+          asrMode={asrConfigQuery.data?.mode ?? "batch"}
+          asrStreaming={Boolean(asrConfigQuery.data?.streaming)}
+          asrMaxDurationSeconds={asrConfigQuery.data?.maxDurationSeconds ?? 120}
         />
       </div>
       {canShare && shareOpen && conversationId ? (

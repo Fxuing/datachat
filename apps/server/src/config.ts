@@ -31,6 +31,57 @@ const envSchema = z
     ),
     SILICONFLOW_API_KEY: z.preprocess(emptyToUndefined, z.string().optional()),
     SILICONFLOW_BASE_URL: z.string().url().default("https://api.siliconflow.cn/v1"),
+    /** Optional OpenAI-compatible ASR endpoint (e.g. vLLM serving Qwen3-ASR-1.7B). */
+    ASR_ENABLED: z.preprocess(
+      emptyToUndefined,
+      z
+        .enum(["true", "false", "1", "0"])
+        .transform((value) => value === "true" || value === "1")
+        .optional(),
+    ),
+    ASR_BASE_URL: z.preprocess(
+      emptyToUndefined,
+      z
+        .string()
+        .trim()
+        .url()
+        .refine((value) => {
+          try {
+            const protocol = new URL(value).protocol;
+            return protocol === "http:" || protocol === "https:";
+          } catch {
+            return false;
+          }
+        }, "ASR_BASE_URL 必须以 http:// 或 https:// 开头")
+        .optional(),
+    ),
+    ASR_API_KEY: z.preprocess(emptyToUndefined, z.string().optional()),
+    ASR_MODEL: z.preprocess(
+      emptyToUndefined,
+      z.string().trim().min(1).max(200).default("qwen3-asr-1.7b"),
+    ),
+    ASR_LANGUAGE: z.preprocess(emptyToUndefined, z.string().trim().max(32).optional()),
+    ASR_PROMPT: z.preprocess(emptyToUndefined, z.string().trim().max(1000).optional()),
+    ASR_HOTKEY: z.preprocess(emptyToUndefined, z.string().trim().max(64).optional()),
+    ASR_STREAMING: z.preprocess(
+      emptyToUndefined,
+      z
+        .enum(["true", "false", "1", "0"])
+        .default("true")
+        .transform((value) => value === "true" || value === "1"),
+    ),
+    ASR_MODE: z.preprocess(
+      emptyToUndefined,
+      z.enum(["batch", "chunked", "realtime"]).optional(),
+    ),
+    ASR_MAX_DURATION_SECONDS: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().int().min(10).max(300).default(120),
+    ),
+    ASR_TIMEOUT_MS: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().int().min(5_000).max(180_000).default(60_000),
+    ),
     /** Comma-separated browser origins explicitly trusted for CSRF checks (proxy/TLS terminations). */
     APP_ORIGIN: z.preprocess(emptyToUndefined, z.string().optional()),
     ADMIN_USERNAME: z
@@ -234,6 +285,17 @@ export interface AppConfig {
   logLevel: string;
   siliconflowApiKey?: string;
   siliconflowBaseUrl: string;
+  asrEnabled?: boolean;
+  asrBaseUrl?: string;
+  asrApiKey?: string;
+  asrModel?: string;
+  asrLanguage?: string;
+  asrPrompt?: string;
+  asrHotkey?: string;
+  asrStreaming?: boolean;
+  asrMode?: "batch" | "chunked" | "realtime";
+  asrMaxDurationSeconds?: number;
+  asrTimeoutMs?: number;
   /** Normalized trusted origins from `APP_ORIGIN`, e.g. https://chat.example.com. */
   appOrigins: string[];
   adminUsername: string;
@@ -322,6 +384,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     logLevel: parsed.LOG_LEVEL,
     siliconflowApiKey: parsed.SILICONFLOW_API_KEY,
     siliconflowBaseUrl: parsed.SILICONFLOW_BASE_URL,
+    asrEnabled: parsed.ASR_ENABLED,
+    asrBaseUrl: parsed.ASR_BASE_URL,
+    asrApiKey: parsed.ASR_API_KEY,
+    asrModel: parsed.ASR_MODEL,
+    asrLanguage: parsed.ASR_LANGUAGE,
+    asrPrompt: parsed.ASR_PROMPT,
+    asrHotkey: parsed.ASR_HOTKEY,
+    asrStreaming: parsed.ASR_STREAMING,
+    asrMode: parsed.ASR_MODE,
+    asrMaxDurationSeconds: parsed.ASR_MAX_DURATION_SECONDS,
+    asrTimeoutMs: parsed.ASR_TIMEOUT_MS,
     appOrigins: (parsed.APP_ORIGIN ?? "")
       .split(",")
       .map((value) => value.trim())

@@ -126,6 +126,9 @@ function stubFetch(permissions: Permission[]) {
         starterQuestions: [],
       });
     }
+    if (url === "/api/asr/config") {
+      return jsonResponse({ enabled: false, model: null, hotkey: "", mode: "batch", streaming: false, maxDurationSeconds: 120, maxSizeBytes: 15 * 1024 * 1024 });
+    }
     if (url === "/api/models") {
       return jsonResponse({ configured: false, models: [], defaultId: null });
     }
@@ -281,7 +284,10 @@ describe("ChatPage permission gates", () => {
         starterQuestions: [],
       });
     }
-      if (url === "/api/models") {
+      if (url === "/api/asr/config") {
+      return jsonResponse({ enabled: false, model: null, hotkey: "", mode: "batch", streaming: false, maxDurationSeconds: 120, maxSizeBytes: 15 * 1024 * 1024 });
+    }
+    if (url === "/api/models") {
         return jsonResponse({ configured: false, models: [], defaultId: null });
       }
       if (url === "/api/notifications") return jsonResponse({ notifications: [], unread: 0 });
@@ -370,7 +376,10 @@ describe("ChatPage permission gates", () => {
         return jsonResponse({ items: [fileConv], nextCursor: null });
       }
       if (url === "/api/datasources") return jsonResponse({ datasources: [] });
-      if (url === "/api/models") {
+      if (url === "/api/asr/config") {
+      return jsonResponse({ enabled: false, model: null, hotkey: "", mode: "batch", streaming: false, maxDurationSeconds: 120, maxSizeBytes: 15 * 1024 * 1024 });
+    }
+    if (url === "/api/models") {
         return jsonResponse({ configured: false, models: [], defaultId: null });
       }
       if (url === "/api/conversations/c-file") {
@@ -453,7 +462,10 @@ describe("ChatPage permission gates", () => {
       }
       if (url === "/api/conversations") return jsonResponse({ items: [], nextCursor: null });
       if (url === "/api/datasources") return jsonResponse({ datasources: [] });
-      if (url === "/api/models") {
+      if (url === "/api/asr/config") {
+      return jsonResponse({ enabled: false, model: null, hotkey: "", mode: "batch", streaming: false, maxDurationSeconds: 120, maxSizeBytes: 15 * 1024 * 1024 });
+    }
+    if (url === "/api/models") {
         return jsonResponse({
           configured: true,
           models: [
@@ -615,7 +627,10 @@ describe("ChatPage suggested questions", () => {
         starterQuestions: [],
       });
     }
-      if (url === "/api/models") {
+      if (url === "/api/asr/config") {
+      return jsonResponse({ enabled: false, model: null, hotkey: "", mode: "batch", streaming: false, maxDurationSeconds: 120, maxSizeBytes: 15 * 1024 * 1024 });
+    }
+    if (url === "/api/models") {
         return jsonResponse({ configured: false, models: [], defaultId: null });
       }
       if (url === "/api/conversations/c-1") return jsonResponse(detailWithSuggestions);
@@ -684,7 +699,10 @@ describe("ChatPage suggested questions", () => {
         starterQuestions: [],
       });
     }
-      if (url === "/api/models") {
+      if (url === "/api/asr/config") {
+      return jsonResponse({ enabled: false, model: null, hotkey: "", mode: "batch", streaming: false, maxDurationSeconds: 120, maxSizeBytes: 15 * 1024 * 1024 });
+    }
+    if (url === "/api/models") {
         return jsonResponse({
           configured: true,
           models: [
@@ -753,7 +771,10 @@ describe("ChatPage suggested questions", () => {
         starterQuestions: [],
       });
     }
-      if (url === "/api/models") {
+      if (url === "/api/asr/config") {
+      return jsonResponse({ enabled: false, model: null, hotkey: "", mode: "batch", streaming: false, maxDurationSeconds: 120, maxSizeBytes: 15 * 1024 * 1024 });
+    }
+    if (url === "/api/models") {
         return jsonResponse({
           configured: true,
           models: [
@@ -855,7 +876,10 @@ describe("ChatPage data catalog and dynamic starters", () => {
         });
       }
       if (url === "/api/datasources/ds-1/skills") return jsonResponse({ skills: [] });
-      if (url === "/api/models") {
+      if (url === "/api/asr/config") {
+      return jsonResponse({ enabled: false, model: null, hotkey: "", mode: "batch", streaming: false, maxDurationSeconds: 120, maxSizeBytes: 15 * 1024 * 1024 });
+    }
+    if (url === "/api/models") {
         return jsonResponse({
           configured: true,
           models: [
@@ -969,7 +993,10 @@ describe("ChatPage data catalog and dynamic starters", () => {
           starterQuestions: [],
         });
       }
-      if (url === "/api/models") {
+      if (url === "/api/asr/config") {
+      return jsonResponse({ enabled: false, model: null, hotkey: "", mode: "batch", streaming: false, maxDurationSeconds: 120, maxSizeBytes: 15 * 1024 * 1024 });
+    }
+    if (url === "/api/models") {
         return jsonResponse({
           configured: true,
           defaultId: "local::Qwen/Qwen4-35B-A3B-FP8",
@@ -1072,7 +1099,10 @@ describe("ChatPage data catalog and dynamic starters", () => {
       }
       if (url === "/api/conversations") return jsonResponse({ items: [], nextCursor: null });
       if (url === "/api/datasources") return jsonResponse({ datasources: [] });
-      if (url === "/api/models") {
+      if (url === "/api/asr/config") {
+      return jsonResponse({ enabled: false, model: null, hotkey: "", mode: "batch", streaming: false, maxDurationSeconds: 120, maxSizeBytes: 15 * 1024 * 1024 });
+    }
+    if (url === "/api/models") {
         return jsonResponse({
           configured: true,
           defaultId: "siliconflow::deepseek",
@@ -1210,6 +1240,9 @@ describe("ChatPage data catalog and dynamic starters", () => {
       }
       if (url === "/api/files/datasets" && method === "GET") {
         return jsonResponse({ datasets: [] });
+      }
+      if (url === "/api/asr/config") {
+        return jsonResponse({ enabled: false, model: null, hotkey: "", mode: "batch", streaming: false, maxDurationSeconds: 120, maxSizeBytes: 15 * 1024 * 1024 });
       }
       if (url === "/api/models" && method === "GET") {
         return jsonResponse({

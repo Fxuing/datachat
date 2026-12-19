@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
-import { Bot, Gauge, Link2, RotateCcw, Save, Settings, Share2 } from "lucide-react";
+import { Bot, Gauge, Link2, Mic, RotateCcw, Save, Settings, Share2 } from "lucide-react";
 import { AdminShell } from "../../components/admin/AdminShell";
+import { AsrSettingsSection } from "../../components/admin/AsrSettingsSection";
 import { ConfirmDialog } from "../../components/admin/ConfirmDialog";
 import { LlmProvidersSection } from "../../components/admin/LlmProvidersSection";
 import { Button } from "../../components/ui/button";
@@ -80,11 +81,12 @@ const SHARE_FIELDS: NumberField[] = [
 
 const NUMBER_FIELDS = [...QUERY_FIELDS, ...SHARE_FIELDS];
 
-type Section = "general" | "providers" | "query" | "share";
+type Section = "general" | "providers" | "asr" | "query" | "share";
 
 const SECTIONS: Array<{ id: Section; label: string; icon: typeof Settings }> = [
   { id: "general", label: "通用", icon: Settings },
   { id: "providers", label: "模型服务", icon: Bot },
+  { id: "asr", label: "语音识别", icon: Mic },
   { id: "query", label: "查询限制", icon: Gauge },
   { id: "share", label: "分享", icon: Share2 },
 ];
@@ -140,7 +142,7 @@ function groupModels(models: ChatModelInfo[]): Array<[string, ChatModelInfo[]]> 
   return [...groups.entries()];
 }
 
-function resetPatchForSection(section: Exclude<Section, "providers">): AdminSettingsPatch {
+function resetPatchForSection(section: Exclude<Section, "providers" | "asr">): AdminSettingsPatch {
   if (section === "general") return { defaultModelId: null, memoryEnabled: null };
   if (section === "query") {
     return { queryMaxRows: null, queryPreviewRows: null, queryTimeoutMs: null };
@@ -211,7 +213,7 @@ export default function SettingsPage() {
   });
 
   const resetMutation = useMutation({
-    mutationFn: (target: Exclude<Section, "providers">) =>
+    mutationFn: (target: Exclude<Section, "providers" | "asr">) =>
       updateAdminSettings(resetPatchForSection(target)),
     onSuccess: (data) => {
       setConfirmReset(false);
@@ -314,12 +316,14 @@ export default function SettingsPage() {
                         ? "新会话默认使用的模型。"
                         : section === "providers"
                           ? "管理可用的模型供应商与模型白名单。"
-                          : section === "query"
-                            ? "限制单次查询返回规模与执行时长。"
-                            : "控制分享链接的最长有效期。"}
+                          : section === "asr"
+                            ? "配置聊天输入框的 OpenAI 兼容语音转写服务。"
+                            : section === "query"
+                              ? "限制单次查询返回规模与执行时长。"
+                              : "控制分享链接的最长有效期。"}
                     </p>
                   </div>
-                  {section !== "providers" ? (
+                  {section !== "providers" && section !== "asr" ? (
                     <Button
                       variant="outline"
                       size="sm"
@@ -340,6 +344,10 @@ export default function SettingsPage() {
                 {section === "providers" ? (
                   <div className="mt-4">
                     <LlmProvidersSection />
+                  </div>
+                ) : section === "asr" ? (
+                  <div className="mt-4">
+                    <AsrSettingsSection />
                   </div>
                 ) : draft === null ? (
                   settingsQuery.isError ? (
@@ -580,7 +588,7 @@ export default function SettingsPage() {
           }}
         />
       ) : null}
-      {confirmReset && section !== "providers" ? (
+      {confirmReset && section !== "providers" && section !== "asr" ? (
         <ConfirmDialog
           title={`恢复「${current.label}」默认设置`}
           description={`将仅重置「${current.label}」分栏的设置项为系统默认值，不会影响其他分栏的配置。`}

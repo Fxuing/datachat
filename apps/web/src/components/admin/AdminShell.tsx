@@ -11,6 +11,7 @@ import {
   Database,
   Gauge,
   Globe,
+  Mic,
   Plug,
   ScrollText,
   Settings,
@@ -31,6 +32,7 @@ interface AdminShellProps {
 const SETTINGS_SECTIONS = [
   { id: "general", label: "通用", icon: Settings },
   { id: "providers", label: "模型服务", icon: Bot },
+  { id: "asr", label: "语音识别", icon: Mic },
   { id: "query", label: "查询限制", icon: Gauge },
   { id: "share", label: "分享", icon: Share2 },
 ];

@@ -1,17 +1,21 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import { AlertTriangle, Eye, Loader2, Plus, SendHorizontal, Sparkles, Square, X } from "lucide-react";
+import { formatAsrHotkey } from "@datachat/shared";
 import { Button } from "../ui/button";
 import { Textarea } from "../ui/textarea";
 import { ModelPicker, type ModelPickerStatus } from "./ModelPicker";
+import { VoiceInputButton, type VoiceInputState } from "./VoiceInputButton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import {
   attachmentImageUrl,
+  type AsrMode,
   type ChatModelInfo,
   type ConversationAttachmentSummary,
   type ConversationSkill,
 } from "../../lib/api";
 import { cn } from "../../lib/utils";
 import { formatAttachmentStats } from "../../lib/attachment-format";
+import { mergeTranscriptText } from "../../lib/audio-recorder";
 import { AttachmentTypeIcon } from "./attachment-ui";
 
 const MAX_LENGTH = 8_000;
@@ -47,6 +51,12 @@ export interface ComposerProps {
   onThinkingChange: (level: string) => void;
   onSend: (content: string, skill?: string) => Promise<void>;
   onStop: () => void;
+  asrEnabled?: boolean;
+  asrModelName?: string | null;
+  asrHotkey?: string;
+  asrMode?: AsrMode;
+  asrStreaming?: boolean;
+  asrMaxDurationSeconds?: number;
 }
 
 export function Composer({
@@ -70,9 +80,17 @@ export function Composer({
   onThinkingChange,
   onSend,
   onStop,
+  asrEnabled = false,
+  asrModelName = null,
+  asrHotkey = "",
+  asrMode,
+  asrStreaming = false,
+  asrMaxDurationSeconds = 120,
 }: ComposerProps) {
   const [text, setText] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [voiceState, setVoiceState] = useState<VoiceInputState>("idle");
+  const [voiceError, setVoiceError] = useState<string | null>(null);
   const [selectedSkill, setSelectedSkill] = useState<ConversationSkill | null>(null);
   const [slashDismissed, setSlashDismissed] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -80,6 +98,7 @@ export function Composer({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const lastDraftIdRef = useRef<number | null>(null);
+  const draftBeforeVoiceRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!externalDraft || externalDraft.id === lastDraftIdRef.current) return;
@@ -110,7 +129,12 @@ export function Composer({
     return () => window.removeEventListener("resize", fit);
   }, [text]);
 
+  const isMac =
+    typeof navigator !== "undefined" &&
+    /mac/i.test(navigator.platform || navigator.userAgent);
+  const formattedAsrHotkey = asrEnabled ? formatAsrHotkey(asrHotkey, isMac) : "";
   const readOnly = Boolean(readOnlyReason);
+  const voiceBusy = voiceState !== "idle";
   const disabled = readOnly || !conversationReady || active || submitting;
   const canType = conversationReady && !readOnly;
   const canAttach = Boolean(onAddAttachments) && !readOnly && !active && !submitting;
@@ -151,8 +175,9 @@ export function Composer({
   }, [menuOpen, highlighted]);
 
   const submit = async () => {
-    if (!hasSendableContent || disabled || hasUploadingAttachments || menuOpen) return;
+    if (!hasSendableContent || disabled || hasUploadingAttachments || voiceBusy || menuOpen) return;
     setSubmitting(true);
+    setVoiceError(null);
     try {
       await onSend(trimmed || "请分析我上传的附件内容", selectedSkill?.name);
       setText("");
@@ -162,6 +187,44 @@ export function Composer({
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleVoiceStateChange = (next: VoiceInputState) => {
+    if (next !== "idle" && draftBeforeVoiceRef.current === null) {
+      draftBeforeVoiceRef.current = text;
+    } else if (next === "idle") {
+      draftBeforeVoiceRef.current = null;
+    }
+    setVoiceState(next);
+  };
+
+  const handleVoicePartialTranscript = (spoken: string) => {
+    const base = draftBeforeVoiceRef.current ?? "";
+    setVoiceError(null);
+    setSlashDismissed(true);
+    setText(mergeTranscriptText(base, spoken).slice(0, MAX_LENGTH));
+  };
+
+  const handleVoiceCancelTranscript = () => {
+    if (draftBeforeVoiceRef.current !== null) {
+      setText(draftBeforeVoiceRef.current);
+      draftBeforeVoiceRef.current = null;
+    }
+  };
+
+  const handleVoiceTranscribed = (spoken: string) => {
+    const base = draftBeforeVoiceRef.current ?? text;
+    draftBeforeVoiceRef.current = null;
+    setVoiceError(null);
+    setSlashDismissed(true);
+    setText(mergeTranscriptText(base, spoken).slice(0, MAX_LENGTH));
+    requestAnimationFrame(() => {
+      const element = textareaRef.current;
+      if (!element) return;
+      element.focus();
+      const end = element.value.length;
+      element.setSelectionRange(end, end);
+    });
   };
 
   const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -381,6 +444,23 @@ export function Composer({
             </div>
           ) : null}
 
+          {voiceError ? (
+            <div
+              role="alert"
+              className="mx-3 mt-2 flex items-center justify-between gap-2 rounded-lg border border-danger/25 bg-dangersoft/80 px-2.5 py-1.5 text-[11px] text-danger"
+            >
+              <span className="min-w-0 flex-1">{voiceError}</span>
+              <button
+                type="button"
+                aria-label="关闭语音错误提示"
+                onClick={() => setVoiceError(null)}
+                className="rounded p-0.5 text-danger/70 hover:bg-danger/10 hover:text-danger"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </div>
+          ) : null}
+
           {selectedSkill ? (
             <div className="flex flex-wrap items-center gap-1 px-3 pt-2">
               <span className="inline-flex items-center gap-1 rounded-md bg-brandsoft px-2 py-0.5 text-[11px] text-brandtext">
@@ -406,6 +486,7 @@ export function Composer({
               maxLength={MAX_LENGTH}
               value={text}
               disabled={!canType}
+              readOnly={voiceBusy}
               placeholder={
                 readOnly && readOnlyReason
                   ? readOnlyReason
@@ -417,6 +498,7 @@ export function Composer({
               }
               onChange={(event) => {
                 setText(event.target.value);
+                setVoiceError(null);
                 setSlashDismissed(false);
                 setActiveIndex(0);
               }}
@@ -461,7 +543,29 @@ export function Composer({
                   </Tooltip>
                 </>
               ) : null}
-              <span className="hidden truncate sm:inline">Enter 发送，Shift + Enter 换行</span>
+              {asrEnabled ? (
+                <VoiceInputButton
+                  disabled={!canType || submitting}
+                  maxDurationSeconds={asrMaxDurationSeconds}
+                  modelName={asrModelName}
+                  hotkey={asrHotkey}
+                  mode={asrMode}
+                  streaming={asrStreaming}
+                  targetInputRef={textareaRef}
+                  onStateChange={handleVoiceStateChange}
+                  onPartialTranscript={handleVoicePartialTranscript}
+                  onCancelTranscript={handleVoiceCancelTranscript}
+                  onTranscribed={handleVoiceTranscribed}
+                  onError={setVoiceError}
+                />
+              ) : null}
+              {!voiceBusy ? (
+                <span className="hidden truncate sm:inline">
+                  {formattedAsrHotkey
+                    ? `Enter 发送，按住 ${formattedAsrHotkey} 说话`
+                    : "Enter 发送，Shift + Enter 换行"}
+                </span>
+              ) : null}
             </div>
             <div className="ml-auto flex shrink-0 items-center gap-2">
               {trimmed.length > MAX_LENGTH - 1_000 ? (
@@ -493,7 +597,9 @@ export function Composer({
                   type="submit"
                   size="sm"
                   className="h-8 shrink-0 gap-1.5 px-3"
-                  disabled={disabled || !hasSendableContent || hasUploadingAttachments || menuOpen}
+                  disabled={
+                    disabled || !hasSendableContent || hasUploadingAttachments || voiceBusy || menuOpen
+                  }
                 >
                   <SendHorizontal className="h-3.5 w-3.5" />
                   {submitting ? "发送中…" : "发送"}
