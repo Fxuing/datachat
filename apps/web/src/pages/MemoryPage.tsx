@@ -29,6 +29,7 @@ import { cn, formatDateTime } from "../lib/utils";
 import { MemoryDialog } from "../components/memory/MemoryDialog";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -444,7 +445,9 @@ export default function MemoryPage() {
             <DialogTitle>删除这条记忆？</DialogTitle>
             <DialogDescription>删除后不再参与后续对话，无法恢复。</DialogDescription>
           </DialogHeader>
-          <p className="text-sm text-inksoft">{deleteTarget?.title}</p>
+          <DialogBody>
+            <p className="text-sm text-inksoft">{deleteTarget?.title}</p>
+          </DialogBody>
           <DialogFooter>
             <Button variant="ghost" size="sm" onClick={() => setDeleteTarget(null)}>取消</Button>
             <Button

@@ -42,6 +42,7 @@ import {
 } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { PageSpinner } from "../ui/spinner";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 
 export interface ReadinessAssistDialogProps {
   datasourceId: string;
@@ -344,16 +345,21 @@ export function ReadinessAssistDialog({
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-[11px] text-inksoft">已选：</span>
                     {selectedTables.map((name) => (
-                      <button
-                        key={name}
-                        type="button"
-                        title={name}
-                        onClick={() => toggleTable(name)}
-                        className="inline-flex max-w-[200px] items-center gap-1 rounded-full border border-brand bg-brandsoft px-2 py-0.5 text-[11px] text-brandtext"
-                      >
-                        <span className="truncate font-mono">{name}</span>
-                        <X className="h-3 w-3 shrink-0" />
-                      </button>
+                      <Tooltip key={name}>
+                        <TooltipTrigger asChild>
+                          <button
+                            type="button"
+                            onClick={() => toggleTable(name)}
+                            className="inline-flex max-w-[200px] items-center gap-1 rounded-full border border-brand bg-brandsoft px-2 py-0.5 text-[11px] text-brandtext"
+                          >
+                            <span className="truncate font-mono">{name}</span>
+                            <X className="h-3 w-3 shrink-0" />
+                          </button>
+                        </TooltipTrigger>
+                        <TooltipContent side="top" className="font-mono">
+                          {name}
+                        </TooltipContent>
+                      </Tooltip>
                     ))}
                     <button
                       type="button"
@@ -371,27 +377,30 @@ export function ReadinessAssistDialog({
                       {visibleChoices.map((choice) => {
                         const active = selectedTables.includes(choice.name);
                         return (
-                          <button
-                            key={choice.name}
-                            type="button"
-                            title={
-                              choice.comment ? `${choice.name} - ${choice.comment}` : choice.name
-                            }
-                            onClick={() => toggleTable(choice.name)}
-                            className={cn(
-                              "inline-flex max-w-[220px] items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] transition-colors",
-                              active
-                                ? "border-brand bg-brandsoft text-brandtext"
-                                : "border-line bg-subtle/40 text-inksoft hover:bg-subtle",
-                            )}
-                          >
-                            <span className="truncate font-mono">{choice.name}</span>
-                            {choice.hint ? (
-                              <span className="shrink-0 text-[10px] opacity-80">
-                                ({choice.hint})
-                              </span>
-                            ) : null}
-                          </button>
+                          <Tooltip key={choice.name}>
+                            <TooltipTrigger asChild>
+                              <button
+                                type="button"
+                                onClick={() => toggleTable(choice.name)}
+                                className={cn(
+                                  "inline-flex max-w-[220px] items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] transition-colors",
+                                  active
+                                    ? "border-brand bg-brandsoft text-brandtext"
+                                    : "border-line bg-subtle/40 text-inksoft hover:bg-subtle",
+                                )}
+                              >
+                                <span className="truncate font-mono">{choice.name}</span>
+                                {choice.hint ? (
+                                  <span className="shrink-0 text-[10px] opacity-80">
+                                    ({choice.hint})
+                                  </span>
+                                ) : null}
+                              </button>
+                            </TooltipTrigger>
+                            <TooltipContent side="top">
+                              {choice.comment ? `${choice.name} - ${choice.comment}` : choice.name}
+                            </TooltipContent>
+                          </Tooltip>
                         );
                       })}
                     </div>

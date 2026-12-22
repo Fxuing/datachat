@@ -1,8 +1,10 @@
 import { useState } from "react";
 import type { SqlExample, SqlExampleInput, SqlExampleSource } from "../../lib/api";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { Button } from "../ui/button";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -37,12 +39,33 @@ export function SqlExampleDialog({
   onSave,
   onClose,
 }: SqlExampleDialogProps) {
-  const [question, setQuestion] = useState(example?.question ?? prefill?.question ?? "");
-  const [sqlText, setSqlText] = useState(example?.sqlText ?? prefill?.sqlText ?? "");
-  const [notes, setNotes] = useState(example?.notes ?? prefill?.notes ?? "");
+  const initialQuestion = example?.question ?? prefill?.question ?? "";
+  const initialSqlText = example?.sqlText ?? prefill?.sqlText ?? "";
+  const initialNotes = example?.notes ?? prefill?.notes ?? "";
+
+  const [question, setQuestion] = useState(initialQuestion);
+  const [sqlText, setSqlText] = useState(initialSqlText);
+  const [notes, setNotes] = useState(initialNotes);
   const [alsoAddBenchmark, setAlsoAddBenchmark] = useState(false);
   const [benchmarkQuestion, setBenchmarkQuestion] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+
+  const isDirty =
+    question !== initialQuestion ||
+    sqlText !== initialSqlText ||
+    notes !== initialNotes ||
+    alsoAddBenchmark ||
+    benchmarkQuestion.length > 0;
+
+  const requestClose = () => {
+    if (saving) return;
+    if (isDirty) {
+      setConfirmDiscard(true);
+      return;
+    }
+    onClose();
+  };
 
   const isPromoting = !example && Boolean(prefill?.sourceRunId);
 
@@ -73,36 +96,38 @@ export function SqlExampleDialog({
   };
 
   return (
-    <Dialog open onOpenChange={(open) => { if (!open && !saving) onClose(); }}>
-      <DialogContent className="max-w-2xl">
-        <DialogHeader className="px-5 py-3.5">
-          <DialogTitle>
-            {example ? "编辑 SQL 示例" : isPromoting ? "沉淀为验证 SQL 示例" : "新建 SQL 示例"}
-          </DialogTitle>
-          <DialogDescription>
-            系统会在保存前校验 SQL 是否为安全的只读查询；后续遇到相似提问时会自动召回作为 Few-Shot 参考。
-          </DialogDescription>
-        </DialogHeader>
-        <form onSubmit={handleSubmit} className="flex min-h-0 flex-col">
-          <div className="max-h-[70vh] space-y-3.5 overflow-y-auto px-5 py-4">
-            {localError || error ? (
-              <p role="alert" className="rounded-md border border-danger/25 bg-dangersoft px-3 py-2 text-xs text-danger">
-                {localError ?? error}
-              </p>
-            ) : null}
+    <>
+      <Dialog open onOpenChange={(open) => { if (!open) requestClose(); }}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>
+              {example ? "编辑 SQL 示例" : isPromoting ? "沉淀为验证 SQL 示例" : "新建 SQL 示例"}
+            </DialogTitle>
+            <DialogDescription>
+              系统会在保存前校验 SQL 是否为安全的只读查询；后续遇到相似提问时会自动召回作为 Few-Shot 参考。
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <DialogBody className="space-y-3.5">
+              {localError || error ? (
+                <p role="alert" className="rounded-md border border-danger/25 bg-dangersoft px-3 py-2 text-xs text-danger">
+                  {localError ?? error}
+                </p>
+              ) : null}
 
-            <div className="space-y-1.5">
-              <label htmlFor="ex-question" className="text-xs font-medium text-inksoft">
-                典型业务提问 *
-              </label>
-              <Input
-                id="ex-question"
-                value={question}
-                maxLength={500}
-                onChange={(e) => setQuestion(e.target.value)}
-                placeholder="例如：按城市统计最近 30 天已支付订单的复购客户数"
-              />
-            </div>
+              <div className="space-y-1.5">
+                <label htmlFor="ex-question" className="text-xs font-medium text-inksoft">
+                  典型业务提问 *
+                </label>
+                <Input
+                  id="ex-question"
+                  autoFocus
+                  value={question}
+                  maxLength={500}
+                  onChange={(e) => setQuestion(e.target.value)}
+                  placeholder="例如：按城市统计最近 30 天已支付订单的复购客户数"
+                />
+              </div>
 
             <div className="space-y-1.5">
               <label htmlFor="ex-sql" className="text-xs font-medium text-inksoft">
@@ -164,18 +189,34 @@ export function SqlExampleDialog({
                 ) : null}
               </div>
             ) : null}
-          </div>
+            </DialogBody>
 
-          <DialogFooter className="px-5 py-3">
-            <Button type="button" variant="outline" size="sm" onClick={onClose} disabled={saving}>
-              取消
-            </Button>
-            <Button type="submit" size="sm" disabled={saving}>
-              {saving ? "校验并保存中…" : "校验并保存"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+            <DialogFooter>
+              <Button type="button" variant="outline" size="sm" onClick={requestClose} disabled={saving}>
+                取消
+              </Button>
+              <Button type="submit" size="sm" disabled={saving}>
+                {saving ? "校验并保存中…" : "校验并保存"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {confirmDiscard ? (
+        <ConfirmDialog
+          title="放弃未保存的修改？"
+          description="当前编辑的 SQL 示例内容尚未保存，关闭后将丢失。"
+          confirmLabel="放弃并关闭"
+          cancelLabel="继续编辑"
+          variant="danger"
+          onConfirm={() => {
+            setConfirmDiscard(false);
+            onClose();
+          }}
+          onCancel={() => setConfirmDiscard(false)}
+        />
+      ) : null}
+    </>
   );
 }

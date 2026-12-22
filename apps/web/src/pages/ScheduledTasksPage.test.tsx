@@ -183,4 +183,25 @@ describe("ScheduledTasksPage", () => {
 
     expect(await screen.findByText("会话页")).toBeInTheDocument();
   });
+
+  it("asks for confirmation before discarding unsaved changes in task dialog", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("每日订单");
+
+    await user.click(screen.getByRole("button", { name: /新建任务/ }));
+    const nameInput = await screen.findByLabelText("名称");
+    await user.type(nameInput, "未保存任务");
+    await user.click(screen.getByRole("button", { name: "取消" }));
+
+    expect(await screen.findByText("放弃未保存的修改？")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "继续编辑" }));
+    expect(screen.getByLabelText("名称")).toHaveValue("未保存任务");
+
+    await user.click(screen.getByRole("button", { name: "取消" }));
+    await user.click(await screen.findByRole("button", { name: "放弃并关闭" }));
+    await waitFor(() => {
+      expect(screen.queryByLabelText("名称")).not.toBeInTheDocument();
+    });
+  });
 });

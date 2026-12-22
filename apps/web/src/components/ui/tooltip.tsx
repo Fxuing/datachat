@@ -1,9 +1,35 @@
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
-import type { ComponentPropsWithoutRef } from "react";
+import { createContext, useContext, type ComponentPropsWithoutRef } from "react";
 import { cn } from "../../lib/utils";
 
-/** One provider per tooltip keeps the component self-contained in pages and tests. */
+const TooltipProviderContext = createContext(false);
+
+/** Shared app-level provider so adjacent tooltips warm up and switch without delay. */
+export function TooltipProvider({
+  delayDuration = 350,
+  skipDelayDuration = 300,
+  children,
+  ...props
+}: ComponentPropsWithoutRef<typeof TooltipPrimitive.Provider>) {
+  return (
+    <TooltipProviderContext.Provider value>
+      <TooltipPrimitive.Provider
+        delayDuration={delayDuration}
+        skipDelayDuration={skipDelayDuration}
+        {...props}
+      >
+        {children}
+      </TooltipPrimitive.Provider>
+    </TooltipProviderContext.Provider>
+  );
+}
+
+/** Reuses the shared provider when mounted, falling back to a local one in isolated tests. */
 export function Tooltip({ children, ...props }: ComponentPropsWithoutRef<typeof TooltipPrimitive.Root>) {
+  const hasSharedProvider = useContext(TooltipProviderContext);
+  if (hasSharedProvider) {
+    return <TooltipPrimitive.Root {...props}>{children}</TooltipPrimitive.Root>;
+  }
   return (
     <TooltipPrimitive.Provider delayDuration={150} skipDelayDuration={100}>
       <TooltipPrimitive.Root {...props}>{children}</TooltipPrimitive.Root>

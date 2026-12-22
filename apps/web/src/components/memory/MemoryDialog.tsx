@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import {
   Sheet,
-  SheetClose,
+  SheetBody,
   SheetContent,
   SheetDescription,
+  SheetFooter,
   SheetHeader,
   SheetTitle,
 } from "../ui/sheet";
+import { ConfirmDialog } from "../admin/ConfirmDialog";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
@@ -68,17 +70,54 @@ export function MemoryDialog({
   const [confidence, setConfidence] = useState(80);
   const [localError, setLocalError] = useState<string | null>(null);
 
+  const initialKind: MemoryKind = memory?.kind ?? "preference";
+  const initialScope: MemoryScope = memory?.scope ?? "global";
+  const initialDatasourceId = memory?.datasourceId ?? datasources[0]?.id ?? "";
+  const initialTitle = memory?.title ?? "";
+  const initialContent = memory?.content ?? "";
+  const initialCore = memory?.core ?? false;
+  const initialConfidence = memory?.confidence ?? 80;
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+
   useEffect(() => {
     if (!open) return;
-    setKind(memory?.kind ?? "preference");
-    setScope(memory?.scope ?? "global");
-    setDatasourceId(memory?.datasourceId ?? datasources[0]?.id ?? "");
-    setTitle(memory?.title ?? "");
-    setContent(memory?.content ?? "");
-    setCore(memory?.core ?? false);
-    setConfidence(memory?.confidence ?? 80);
+    setKind(initialKind);
+    setScope(initialScope);
+    setDatasourceId(initialDatasourceId);
+    setTitle(initialTitle);
+    setContent(initialContent);
+    setCore(initialCore);
+    setConfidence(initialConfidence);
     setLocalError(null);
-  }, [open, memory, datasources]);
+    setConfirmDiscard(false);
+  }, [
+    open,
+    initialKind,
+    initialScope,
+    initialDatasourceId,
+    initialTitle,
+    initialContent,
+    initialCore,
+    initialConfidence,
+  ]);
+
+  const isDirty =
+    kind !== initialKind ||
+    scope !== initialScope ||
+    datasourceId !== initialDatasourceId ||
+    title !== initialTitle ||
+    content !== initialContent ||
+    core !== initialCore ||
+    confidence !== initialConfidence;
+
+  const requestClose = () => {
+    if (pending) return;
+    if (isDirty) {
+      setConfirmDiscard(true);
+      return;
+    }
+    onClose();
+  };
 
   const supportsCore = kind === "profile" || kind === "instruction" || kind === "preference";
 
@@ -101,15 +140,16 @@ export function MemoryDialog({
   }
 
   return (
-    <Sheet open={open} onOpenChange={(value) => !value && onClose()}>
-      <SheetContent hideClose className="max-w-lg">
-        <SheetHeader>
-          <SheetTitle>{memory ? "编辑记忆" : "新增记忆"}</SheetTitle>
-          <SheetDescription>
-            {memory ? "可修改标题、内容、置信度和核心标记；类型与范围创建后固定。" : "记忆会在后续对话中按相关度注入，不会改变历史数据。"}
-          </SheetDescription>
-        </SheetHeader>
-        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+    <>
+      <Sheet open={open} onOpenChange={(value) => { if (!value) requestClose(); }}>
+        <SheetContent hideClose className="max-w-lg">
+          <SheetHeader>
+            <SheetTitle>{memory ? "编辑记忆" : "新增记忆"}</SheetTitle>
+            <SheetDescription>
+              {memory ? "可修改标题、内容、置信度和核心标记；类型与范围创建后固定。" : "记忆会在后续对话中按相关度注入，不会改变历史数据。"}
+            </SheetDescription>
+          </SheetHeader>
+          <SheetBody className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <label className="space-y-1.5 text-[12px] font-medium text-inksoft">
               类型
@@ -161,6 +201,7 @@ export function MemoryDialog({
           <label className="block space-y-1.5 text-[12px] font-medium text-inksoft">
             标题
             <Input
+              autoFocus
               value={title}
               maxLength={60}
               placeholder="例如：金额展示口径"
@@ -217,18 +258,32 @@ export function MemoryDialog({
               {localError ?? error}
             </p>
           ) : null}
-        </div>
-        <div className="flex items-center justify-end gap-2 border-t border-line px-5 py-3">
-          <SheetClose asChild>
-            <Button variant="ghost" size="sm">
+          </SheetBody>
+          <SheetFooter>
+            <Button variant="ghost" size="sm" disabled={pending} onClick={requestClose}>
               取消
             </Button>
-          </SheetClose>
-          <Button size="sm" disabled={pending} onClick={() => void submit()}>
-            {pending ? "保存中…" : "保存"}
-          </Button>
-        </div>
-      </SheetContent>
-    </Sheet>
+            <Button size="sm" disabled={pending} onClick={() => void submit()}>
+              {pending ? "保存中…" : "保存"}
+            </Button>
+          </SheetFooter>
+        </SheetContent>
+      </Sheet>
+
+      {confirmDiscard ? (
+        <ConfirmDialog
+          title="放弃未保存的修改？"
+          description="当前编辑的记忆内容尚未保存，关闭后将丢失。"
+          confirmLabel="放弃并关闭"
+          cancelLabel="继续编辑"
+          variant="danger"
+          onConfirm={() => {
+            setConfirmDiscard(false);
+            onClose();
+          }}
+          onCancel={() => setConfirmDiscard(false)}
+        />
+      ) : null}
+    </>
   );
 }

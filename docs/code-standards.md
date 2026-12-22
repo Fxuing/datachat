@@ -41,9 +41,11 @@
 
 ## 前端
 
+- 遵循 [系统 UI/UX 设计规范](system-design.md) 的色彩 Token、间距、字体、滚动链与弹层规范。
 - 所有服务端状态走 React Query。在 `apps/web/src/lib/query.ts` 加稳定 key；列表筛选条件要进 key。
 - 所有 HTTP 请求走 `apps/web/src/lib/api.ts` 的 `apiRequest`；组件里不要裸用 `fetch`。行为有差异的地方要暴露 `ApiError.code`。
 - 优先使用 `components/ui` 组件库原语（`Button`、`Input`、`Textarea`、`Select`、`SearchableSelect`、`DatePicker`、`TimePicker`、`Dialog`、`Sheet`、`Popover`、`Tooltip`、`Toast`）及现有业务原语（`ConfirmDialog`、`DepartmentMultiSelect`、`ResultTable`、`ResultDetailDialog`、`Composer`、Markdown 解析器），避免重复造轮子。业务页面与组件中禁止直接写裸原生 `<select>`、`<textarea>`、文本/数字 `<input>`、`<input type="date|time|datetime-local">`、原生 `title` 提示或 `window.confirm`/`alert`/`prompt`（仅隐藏文件选择器 `type="file"` 与简单 `checkbox`/`radio` 例外）；用户列表等长列表选择使用 `SearchableSelect`。缺少通用交互原语时，先抽象沉淀到 `apps/web/src/components/ui/`，不要在业务页面里写第二套设计系统或另一张表格。
+- `DialogContent` 与 `SheetContent` 默认无内边距（`p-0`），以便 Header/Footer 分割线满宽。弹窗与抽屉正文**必须**使用 `DialogBody` / `SheetBody`（内置 `px-5 py-4` 与 `overflow-y-auto`）包裹，并配对 `DialogHeader` / `DialogFooter`（或 `SheetHeader` / `SheetFooter`），严禁裸放无 padding 容器导致内容贴边。长表单弹窗由 `<form className="flex min-h-0 flex-1 flex-col overflow-hidden">` 包裹。
 - 纯图标按钮需要 `aria-label` 和共享的 `Tooltip`；原生 `title` 不是无障碍 tooltip。
 - 空态、加载态、错误态要明确。mutation 失败后要恢复或失效受影响的 query；不要留下乐观数据。
 - 保持滚动链 `min-h-0`/`overflow-y-auto`；不要新增嵌套的 `h-screen` 滚动容器。
@@ -76,4 +78,5 @@
 - [ ] Prompt/占位符变化覆盖聊天、报告、分享、流式。
 - [ ] 测试在修复前失败，修复后通过。
 - [ ] 前端表单与弹层优先复用了 `components/ui` 原语，没有新增裸原生 `<select>`/`<textarea>`/`<input type="date|time">` 或重复造轮子。
+- [ ] 弹窗与抽屉符合 [系统 UI/UX 设计规范](system-design.md)，正文使用 `DialogBody` / `SheetBody` 包裹，四周留白与关闭按钮避让（`pr-10`）正确。
 - [ ] `pnpm verify` 通过；未跑的步骤已说明。

@@ -148,7 +148,11 @@ export function UserBubble({
                 event.preventDefault();
                 setDraft(content);
                 setEditing(false);
-              } else if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+              } else if (
+                (event.metaKey || event.ctrlKey) &&
+                event.key === "Enter" &&
+                !event.nativeEvent.isComposing
+              ) {
                 event.preventDefault();
                 submitEdit();
               }

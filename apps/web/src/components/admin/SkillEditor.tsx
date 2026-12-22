@@ -416,7 +416,7 @@ export function SkillEditor({
                         className="h-8 font-mono text-xs"
                         onChange={(event) => setNewFilePath(event.target.value)}
                         onKeyDown={(event) => {
-                          if (event.key === "Enter") {
+                          if (event.key === "Enter" && !event.nativeEvent.isComposing) {
                             event.preventDefault();
                             createAuxFile();
                           }

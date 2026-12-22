@@ -26,6 +26,7 @@ import { cn, formatDateTime } from "../lib/utils";
 import { TaskDialog } from "../components/scheduled/TaskDialog";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -402,44 +403,44 @@ function TaskHistoryDialog({
           <DialogTitle>{task ? `历史 · ${task.name}` : "历史"}</DialogTitle>
           <DialogDescription>最近 50 次运行记录。</DialogDescription>
         </DialogHeader>
-      {runsQuery.isPending ? (
-        <p className="text-sm text-muted">加载中…</p>
-      ) : (runsQuery.data?.runs.length ?? 0) === 0 ? (
-        <p className="text-sm text-muted">还没有运行记录。</p>
-      ) : (
-        <div className="max-h-[50vh] overflow-y-auto">
-          <table className="w-full text-left text-[12px]">
-            <thead className="text-[10px] text-muted">
-              <tr>
-                <th className="py-1 font-medium">时间</th>
-                <th className="py-1 font-medium">触发</th>
-                <th className="py-1 font-medium">状态</th>
-                <th className="py-1 font-medium">报告</th>
-              </tr>
-            </thead>
-            <tbody>
-              {runsQuery.data?.runs.map((run) => (
-                <tr key={run.id} className="border-t border-line/60">
-                  <td className="py-1.5 text-inksoft">{formatDateTime(run.createdAt)}</td>
-                  <td className="py-1.5 text-muted">{run.trigger === "manual" ? "手动" : "计划"}</td>
-                  <td className={cn("py-1.5", statusTone(run.status))}>
-                    {statusLabels[run.status] ?? run.status}
-                  </td>
-                  <td className="py-1.5">
-                    {run.reportId ? (
-                      <Link className="text-brand hover:underline" to={`/reports/${run.reportId}`}>
-                        查看
-                      </Link>
-                    ) : (
-                      <span className="text-muted">—</span>
-                    )}
-                  </td>
+        <DialogBody>
+          {runsQuery.isPending ? (
+            <p className="text-sm text-muted">加载中…</p>
+          ) : (runsQuery.data?.runs.length ?? 0) === 0 ? (
+            <p className="text-sm text-muted">还没有运行记录。</p>
+          ) : (
+            <table className="w-full text-left text-[12px]">
+              <thead className="text-[10px] text-muted">
+                <tr>
+                  <th className="py-1 font-medium">时间</th>
+                  <th className="py-1 font-medium">触发</th>
+                  <th className="py-1 font-medium">状态</th>
+                  <th className="py-1 font-medium">报告</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+              </thead>
+              <tbody>
+                {runsQuery.data?.runs.map((run) => (
+                  <tr key={run.id} className="border-t border-line/60">
+                    <td className="py-1.5 text-inksoft">{formatDateTime(run.createdAt)}</td>
+                    <td className="py-1.5 text-muted">{run.trigger === "manual" ? "手动" : "计划"}</td>
+                    <td className={cn("py-1.5", statusTone(run.status))}>
+                      {statusLabels[run.status] ?? run.status}
+                    </td>
+                    <td className="py-1.5">
+                      {run.reportId ? (
+                        <Link className="text-brand hover:underline" to={`/reports/${run.reportId}`}>
+                          查看
+                        </Link>
+                      ) : (
+                        <span className="text-muted">—</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </DialogBody>
       </DialogContent>
     </Dialog>
   );

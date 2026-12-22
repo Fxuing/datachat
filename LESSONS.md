@@ -93,6 +93,10 @@ Linux 内核的 `RLIMIT_NPROC` 按宿主机全局数字 UID 统计，容易与�
 部分页面直接写了原生 `<select>`、`<textarea>` 或 `<input type="date|time">`，导致跨浏览器外观不一致，且无法平滑加上搜索筛选等功能（审计页用户筛选与日期、定时任务弹窗、开放平台管理页均曾出现同类问题）。
 规则：前端一律优先复用 [components/ui](apps/web/src/components/ui) 原语（通用能力先沉淀进 `components/ui/` 再复用），评审时检索裸原生标签，发现即替换。
 
+**弹窗正文直接放在 `DialogContent` 下会丢失四周留白。**
+`DialogContent` / `SheetContent` 为了让 `Header`（`border-b`）与 `Footer`（`border-t`）横跨满宽而刻意不设 padding，但此前缺乏 `DialogBody` / `SheetBody` 原语，导致多个弹窗（反馈提交弹窗、图片预览弹窗、删除记忆弹窗、定时任务历史弹窗等）直接写了无 padding 的 `<div>`/`<p>`，内容紧贴弹窗边框。
+规则：新建或修改任何弹窗/抽屉时，必须使用 `DialogHeader` + `DialogBody` + `DialogFooter`（或 `SheetHeader` + `SheetBody` + `SheetFooter`），遵循 [系统 UI/UX 设计规范](docs/system-design.md)。`DialogHeader`/`SheetHeader` 内置 `pr-10` 避让右上角关闭按钮；长表单由 `<form className="flex min-h-0 flex-1 flex-col overflow-hidden">` 包裹。
+
 ## 改动纪律
 
 **一个修复要覆盖所有同类位置。**

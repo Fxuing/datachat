@@ -142,7 +142,7 @@ export function SearchableSelect({
               } else if (event.key === "ArrowUp") {
                 event.preventDefault();
                 setActiveIndex((current) => Math.max(0, current - 1));
-              } else if (event.key === "Enter") {
+              } else if (event.key === "Enter" && !event.nativeEvent.isComposing) {
                 const target =
                   clampedActiveIndex >= 0 ? visibleChoices[clampedActiveIndex] : undefined;
                 if (target) {

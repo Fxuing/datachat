@@ -13,6 +13,7 @@ import { installUnauthorizedHandler, queryClient, queryKeys } from "./lib/query"
 import LoginPage from "./pages/LoginPage";
 import { PageSpinner } from "./components/ui/spinner";
 import { ToastProvider } from "./components/ui/toast";
+import { TooltipProvider } from "./components/ui/tooltip";
 import { BrandingProvider } from "./components/BrandingProvider";
 import { WatermarkOverlay } from "./components/WatermarkOverlay";
 
@@ -278,12 +279,14 @@ export default function App() {
   return (
     <BrandingProvider>
       <QueryClientProvider client={queryClient}>
-        <ToastProvider>
-          <WatermarkOverlay />
-          <BrowserRouter>
-            <AppRoutes />
-          </BrowserRouter>
-        </ToastProvider>
+        <TooltipProvider>
+          <ToastProvider>
+            <WatermarkOverlay />
+            <BrowserRouter>
+              <AppRoutes />
+            </BrowserRouter>
+          </ToastProvider>
+        </TooltipProvider>
       </QueryClientProvider>
     </BrandingProvider>
   );

@@ -25,6 +25,7 @@ import {
 import { Button } from "../../components/ui/button";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -117,22 +118,45 @@ function MetricEditorDialog({
   onSave: (input: SemanticMetricInput) => void;
   onClose: () => void;
 }) {
-  const [name, setName] = useState(metric?.name ?? prefill?.name ?? "");
-  const [synonymsText, setSynonymsText] = useState(
-    (metric?.synonyms ?? prefill?.synonyms ?? []).join("、"),
-  );
-  const [sqlExpression, setSqlExpression] = useState(
-    metric?.sqlExpression ?? prefill?.sqlExpression ?? "",
-  );
-  const [tableName, setTableName] = useState(metric?.tableName ?? prefill?.tableName ?? "");
-  const [filtersText, setFiltersText] = useState(
-    (metric?.defaultFilters ?? prefill?.defaultFilters ?? []).join("\n"),
-  );
-  const [timeColumn, setTimeColumn] = useState(metric?.timeColumn ?? prefill?.timeColumn ?? "");
-  const [unit, setUnit] = useState(metric?.unit ?? prefill?.unit ?? "");
-  const [description, setDescription] = useState(metric?.description ?? prefill?.description ?? "");
+  const initialName = metric?.name ?? prefill?.name ?? "";
+  const initialSynonymsText = (metric?.synonyms ?? prefill?.synonyms ?? []).join("、");
+  const initialSqlExpression = metric?.sqlExpression ?? prefill?.sqlExpression ?? "";
+  const initialTableName = metric?.tableName ?? prefill?.tableName ?? "";
+  const initialFiltersText = (metric?.defaultFilters ?? prefill?.defaultFilters ?? []).join("\n");
+  const initialTimeColumn = metric?.timeColumn ?? prefill?.timeColumn ?? "";
+  const initialUnit = metric?.unit ?? prefill?.unit ?? "";
+  const initialDescription = metric?.description ?? prefill?.description ?? "";
+
+  const [name, setName] = useState(initialName);
+  const [synonymsText, setSynonymsText] = useState(initialSynonymsText);
+  const [sqlExpression, setSqlExpression] = useState(initialSqlExpression);
+  const [tableName, setTableName] = useState(initialTableName);
+  const [filtersText, setFiltersText] = useState(initialFiltersText);
+  const [timeColumn, setTimeColumn] = useState(initialTimeColumn);
+  const [unit, setUnit] = useState(initialUnit);
+  const [description, setDescription] = useState(initialDescription);
   const [activeCandidateIdx, setActiveCandidateIdx] = useState(0);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+
+  const isDirty =
+    name !== initialName ||
+    synonymsText !== initialSynonymsText ||
+    sqlExpression !== initialSqlExpression ||
+    tableName !== initialTableName ||
+    filtersText !== initialFiltersText ||
+    timeColumn !== initialTimeColumn ||
+    unit !== initialUnit ||
+    description !== initialDescription;
+
+  const requestClose = () => {
+    if (saving) return;
+    if (isDirty) {
+      setConfirmDiscard(true);
+      return;
+    }
+    onClose();
+  };
 
   const candidates = !metric ? (prefill?.candidates ?? []) : [];
 
@@ -161,20 +185,21 @@ function MetricEditorDialog({
   };
 
   return (
-    <Dialog open onOpenChange={(open) => (!open ? onClose() : undefined)}>
-      <DialogContent className="max-w-xl">
-        <DialogHeader className="px-5 py-3.5">
-          <DialogTitle>
-            {metric ? "编辑指标口径" : prefill?.sourceRunId ? "从问答沉淀指标口径" : "新建指标口径"}
-          </DialogTitle>
-          <DialogDescription>
-            {prefill?.sourceRunId
-              ? "已自动从该轮 SQL 解析出公式、主表、过滤条件与时间字段，核对微调后即可保存。"
-              : "定义标准指标公式与默认过滤条件，模型在分析该数据源时会自动按口径生成 SQL。"}
-          </DialogDescription>
-        </DialogHeader>
-        <form onSubmit={handleSubmit} className="flex min-h-0 flex-col">
-          <div className="max-h-[70vh] space-y-3 overflow-y-auto px-5 py-4">
+    <>
+      <Dialog open onOpenChange={(open) => { if (!open) requestClose(); }}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader>
+            <DialogTitle>
+              {metric ? "编辑指标口径" : prefill?.sourceRunId ? "从问答沉淀指标口径" : "新建指标口径"}
+            </DialogTitle>
+            <DialogDescription>
+              {prefill?.sourceRunId
+                ? "已自动从该轮 SQL 解析出公式、主表、过滤条件与时间字段，核对微调后即可保存。"
+                : "定义标准指标公式与默认过滤条件，模型在分析该数据源时会自动按口径生成 SQL。"}
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <DialogBody className="space-y-3">
             {localError || error ? (
               <p role="alert" className="rounded-md border border-danger/25 bg-dangersoft px-3 py-2 text-xs text-danger">
                 {localError ?? error}
@@ -228,6 +253,7 @@ function MetricEditorDialog({
                 </label>
                 <Input
                   id="metric-name"
+                  autoFocus
                   value={name}
                   maxLength={100}
                   onChange={(e) => setName(e.target.value)}
@@ -329,18 +355,34 @@ function MetricEditorDialog({
                 placeholder="补充业务口径注意事项、排除场景或去重规则"
               />
             </div>
-          </div>
-          <DialogFooter className="px-5 py-3">
-            <Button type="button" variant="outline" size="sm" onClick={onClose} disabled={saving}>
-              取消
-            </Button>
-            <Button type="submit" size="sm" disabled={saving}>
-              {saving ? "保存中…" : "保存"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+            </DialogBody>
+            <DialogFooter>
+              <Button type="button" variant="outline" size="sm" onClick={requestClose} disabled={saving}>
+                取消
+              </Button>
+              <Button type="submit" size="sm" disabled={saving}>
+                {saving ? "保存中…" : "保存"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {confirmDiscard ? (
+        <ConfirmDialog
+          title="放弃未保存的修改？"
+          description="当前编辑的指标口径尚未保存，关闭后将丢失。"
+          confirmLabel="放弃并关闭"
+          cancelLabel="继续编辑"
+          variant="danger"
+          onConfirm={() => {
+            setConfirmDiscard(false);
+            onClose();
+          }}
+          onCancel={() => setConfirmDiscard(false)}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -361,19 +403,38 @@ function RelationEditorDialog({
   onSave: (input: SemanticRelationInput) => void;
   onClose: () => void;
 }) {
-  const [leftTable, setLeftTable] = useState(relation?.leftTable ?? prefill?.leftTable ?? "");
-  const [leftColumn, setLeftColumn] = useState(relation?.leftColumn ?? prefill?.leftColumn ?? "");
-  const [rightTable, setRightTable] = useState(relation?.rightTable ?? prefill?.rightTable ?? "");
-  const [rightColumn, setRightColumn] = useState(
-    relation?.rightColumn ?? prefill?.rightColumn ?? "",
-  );
-  const [joinType, setJoinType] = useState<SemanticJoinType>(
-    relation?.joinType ?? prefill?.joinType ?? "left",
-  );
-  const [description, setDescription] = useState(
-    relation?.description ?? prefill?.description ?? "",
-  );
+  const initialLeftTable = relation?.leftTable ?? prefill?.leftTable ?? "";
+  const initialLeftColumn = relation?.leftColumn ?? prefill?.leftColumn ?? "";
+  const initialRightTable = relation?.rightTable ?? prefill?.rightTable ?? "";
+  const initialRightColumn = relation?.rightColumn ?? prefill?.rightColumn ?? "";
+  const initialJoinType: SemanticJoinType = relation?.joinType ?? prefill?.joinType ?? "left";
+  const initialDescription = relation?.description ?? prefill?.description ?? "";
+
+  const [leftTable, setLeftTable] = useState(initialLeftTable);
+  const [leftColumn, setLeftColumn] = useState(initialLeftColumn);
+  const [rightTable, setRightTable] = useState(initialRightTable);
+  const [rightColumn, setRightColumn] = useState(initialRightColumn);
+  const [joinType, setJoinType] = useState<SemanticJoinType>(initialJoinType);
+  const [description, setDescription] = useState(initialDescription);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+
+  const isDirty =
+    leftTable !== initialLeftTable ||
+    leftColumn !== initialLeftColumn ||
+    rightTable !== initialRightTable ||
+    rightColumn !== initialRightColumn ||
+    joinType !== initialJoinType ||
+    description !== initialDescription;
+
+  const requestClose = () => {
+    if (saving) return;
+    if (isDirty) {
+      setConfirmDiscard(true);
+      return;
+    }
+    onClose();
+  };
 
   const leftCols = useMemo(
     () => tables.find((t) => t.name === leftTable)?.columns ?? [],
@@ -402,15 +463,17 @@ function RelationEditorDialog({
   };
 
   return (
-    <Dialog open onOpenChange={(open) => (!open ? onClose() : undefined)}>
-      <DialogContent className="max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{relation ? "编辑标准表关联" : "新建标准表关联"}</DialogTitle>
-          <DialogDescription>
-            声明推荐的多表 JOIN 路径，避免模型在无外键库上猜错关联字段。
-          </DialogDescription>
-        </DialogHeader>
-        <form onSubmit={handleSubmit} className="space-y-3 px-4 py-3">
+    <>
+      <Dialog open onOpenChange={(open) => { if (!open) requestClose(); }}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{relation ? "编辑标准表关联" : "新建标准表关联"}</DialogTitle>
+            <DialogDescription>
+              声明推荐的多表 JOIN 路径，避免模型在无外键库上猜错关联字段。
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <DialogBody className="space-y-3">
           {localError || error ? (
             <p role="alert" className="rounded-md border border-danger/25 bg-dangersoft px-3 py-2 text-xs text-danger">
               {localError ?? error}
@@ -438,6 +501,7 @@ function RelationEditorDialog({
               </label>
               <Input
                 id="rel-left-table"
+                autoFocus
                 list="rel-tables"
                 value={leftTable}
                 onChange={(e) => setLeftTable(e.target.value)}
@@ -510,17 +574,34 @@ function RelationEditorDialog({
               placeholder="例如：订单关联下单客户，多对一"
             />
           </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" size="sm" onClick={onClose} disabled={saving}>
-              取消
-            </Button>
-            <Button type="submit" size="sm" disabled={saving}>
-              {saving ? "保存中…" : "保存"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+            </DialogBody>
+            <DialogFooter>
+              <Button type="button" variant="outline" size="sm" onClick={requestClose} disabled={saving}>
+                取消
+              </Button>
+              <Button type="submit" size="sm" disabled={saving}>
+                {saving ? "保存中…" : "保存"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {confirmDiscard ? (
+        <ConfirmDialog
+          title="放弃未保存的修改？"
+          description="当前编辑的表关联尚未保存，关闭后将丢失。"
+          confirmLabel="放弃并关闭"
+          cancelLabel="继续编辑"
+          variant="danger"
+          onConfirm={() => {
+            setConfirmDiscard(false);
+            onClose();
+          }}
+          onCancel={() => setConfirmDiscard(false)}
+        />
+      ) : null}
+    </>
   );
 }
 

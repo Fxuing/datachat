@@ -56,7 +56,28 @@ const SheetContent = forwardRef<
 });
 
 function SheetHeader({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("flex flex-col gap-1 border-b border-line px-5 py-4", className)} {...props} />;
+  return (
+    <div
+      className={cn("flex shrink-0 flex-col gap-1 border-b border-line px-5 py-4 pr-10", className)}
+      {...props}
+    />
+  );
+}
+
+function SheetBody({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
+  return <div className={cn("min-h-0 flex-1 overflow-y-auto px-5 py-4", className)} {...props} />;
+}
+
+function SheetFooter({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
+  return (
+    <div
+      className={cn(
+        "flex shrink-0 flex-col-reverse gap-2 border-t border-line px-5 py-3 sm:flex-row sm:justify-end",
+        className,
+      )}
+      {...props}
+    />
+  );
 }
 
 function SheetTitle({
@@ -89,6 +110,8 @@ export {
   SheetClose,
   SheetContent,
   SheetHeader,
+  SheetBody,
+  SheetFooter,
   SheetTitle,
   SheetDescription,
 };

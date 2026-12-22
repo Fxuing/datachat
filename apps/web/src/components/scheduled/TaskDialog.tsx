@@ -3,9 +3,11 @@ import { useQuery } from "@tanstack/react-query";
 import type { DatasourceSummary, ScheduledTaskInput, ScheduledTaskSummary } from "../../lib/api";
 import { listModels } from "../../lib/api";
 import { queryKeys } from "../../lib/query";
+import { ConfirmDialog } from "../admin/ConfirmDialog";
 import { Button } from "../ui/button";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -81,18 +83,58 @@ export function TaskDialog({
     [],
   );
 
+  const initialName = task?.name ?? "";
+  const initialPrompt = task?.prompt ?? "";
+  const initialDatasourceId = task?.datasourceId ?? datasources[0]?.id ?? "";
+  const initialFrequency: Frequency = task ? inferFrequency(task.cronExpression) : "daily";
+  const initialTime = task ? timeFromCron(task.cronExpression) : "09:00";
+  const initialCustomCron = task?.cronExpression ?? "0 9 * * *";
+  const initialTimezone = task?.timezone ?? defaultTimezone;
+  const initialModelId = task?.modelId ?? "";
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+
   useEffect(() => {
     if (!open) return;
-    setName(task?.name ?? "");
-    setPrompt(task?.prompt ?? "");
-    setDatasourceId(task?.datasourceId ?? datasources[0]?.id ?? "");
-    setFrequency(task ? inferFrequency(task.cronExpression) : "daily");
-    setTime(task ? timeFromCron(task.cronExpression) : "09:00");
-    setCustomCron(task?.cronExpression ?? "0 9 * * *");
-    setTimezone(task?.timezone ?? defaultTimezone);
-    setModelId(task?.modelId ?? "");
+    setName(initialName);
+    setPrompt(initialPrompt);
+    setDatasourceId(initialDatasourceId);
+    setFrequency(initialFrequency);
+    setTime(initialTime);
+    setCustomCron(initialCustomCron);
+    setTimezone(initialTimezone);
+    setModelId(initialModelId);
     setLocalError(null);
-  }, [open, task, datasources, defaultTimezone]);
+    setConfirmDiscard(false);
+  }, [
+    open,
+    initialName,
+    initialPrompt,
+    initialDatasourceId,
+    initialFrequency,
+    initialTime,
+    initialCustomCron,
+    initialTimezone,
+    initialModelId,
+  ]);
+
+  const isDirty =
+    name !== initialName ||
+    prompt !== initialPrompt ||
+    datasourceId !== initialDatasourceId ||
+    frequency !== initialFrequency ||
+    time !== initialTime ||
+    customCron !== initialCustomCron ||
+    timezone !== initialTimezone ||
+    modelId !== initialModelId;
+
+  const requestClose = () => {
+    if (saving) return;
+    if (isDirty) {
+      setConfirmDiscard(true);
+      return;
+    }
+    onClose();
+  };
 
   const submit = () => {
     if (!name.trim() || !prompt.trim() || !datasourceId) {
@@ -116,18 +158,24 @@ export function TaskDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={(value) => !value && onClose()}>
-      <DialogContent className="max-w-xl">
-        <DialogHeader>
-          <DialogTitle>{task ? "编辑定时任务" : "新建定时任务"}</DialogTitle>
-          <DialogDescription>自动执行问题并生成报告，结果发送到站内信。</DialogDescription>
-        </DialogHeader>
+    <>
+      <Dialog open={open} onOpenChange={(value) => { if (!value) requestClose(); }}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader>
+            <DialogTitle>{task ? "编辑定时任务" : "新建定时任务"}</DialogTitle>
+            <DialogDescription>自动执行问题并生成报告，结果发送到站内信。</DialogDescription>
+          </DialogHeader>
 
-        <div className="max-h-[calc(90vh-8rem)] space-y-3 overflow-y-auto px-4 py-3">
-          <label className="block">
-            <span className="mb-1 block text-[12px] font-medium text-ink">名称</span>
-            <Input value={name} maxLength={100} onChange={(event) => setName(event.target.value)} />
-          </label>
+          <DialogBody className="space-y-3">
+            <label className="block">
+              <span className="mb-1 block text-[12px] font-medium text-ink">名称</span>
+              <Input
+                autoFocus
+                value={name}
+                maxLength={100}
+                onChange={(event) => setName(event.target.value)}
+              />
+            </label>
 
           <div className="block">
             <span className="mb-1 block text-[12px] font-medium text-ink">数据源</span>
@@ -222,17 +270,33 @@ export function TaskDialog({
               {localError ?? error}
             </p>
           ) : null}
-        </div>
+          </DialogBody>
 
-        <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>
-            取消
-          </Button>
-          <Button disabled={saving} onClick={submit}>
-            {saving ? "保存中…" : "保存"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+          <DialogFooter>
+            <Button variant="ghost" disabled={saving} onClick={requestClose}>
+              取消
+            </Button>
+            <Button disabled={saving} onClick={submit}>
+              {saving ? "保存中…" : "保存"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {confirmDiscard ? (
+        <ConfirmDialog
+          title="放弃未保存的修改？"
+          description="当前编辑的定时任务内容尚未保存，关闭后将丢失。"
+          confirmLabel="放弃并关闭"
+          cancelLabel="继续编辑"
+          variant="danger"
+          onConfirm={() => {
+            setConfirmDiscard(false);
+            onClose();
+          }}
+          onCancel={() => setConfirmDiscard(false)}
+        />
+      ) : null}
+    </>
   );
 }

@@ -46,9 +46,11 @@ import { describeApiError } from "../../lib/errors";
 import { queryKeys } from "../../lib/query";
 import { cn, formatClock } from "../../lib/utils";
 import { ReadinessAssistDialog } from "./ReadinessAssistDialog";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { Button } from "../ui/button";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -65,6 +67,7 @@ import {
 } from "../ui/select";
 import { PageSpinner } from "../ui/spinner";
 import { Textarea } from "../ui/textarea";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 
 export interface DatasourceHealthPanelProps {
   datasourceId: string;
@@ -185,13 +188,38 @@ function BenchmarkEditorDialog({
   }) => void;
   onClose: () => void;
 }) {
-  const [question, setQuestion] = useState(benchmark?.question ?? "");
-  const [referenceSql, setReferenceSql] = useState(benchmark?.referenceSql ?? "");
-  const [explanation, setExplanation] = useState(benchmark?.explanation ?? "");
-  const [category, setCategory] = useState<BenchmarkCategory>(benchmark?.category ?? "other");
-  const [ordered, setOrdered] = useState(benchmark?.ordered ?? false);
-  const [markVerified, setMarkVerified] = useState(benchmark?.status === "verified" || !benchmark);
+  const initialQuestion = benchmark?.question ?? "";
+  const initialReferenceSql = benchmark?.referenceSql ?? "";
+  const initialExplanation = benchmark?.explanation ?? "";
+  const initialCategory: BenchmarkCategory = benchmark?.category ?? "other";
+  const initialOrdered = benchmark?.ordered ?? false;
+  const initialMarkVerified = benchmark?.status === "verified" || !benchmark;
+
+  const [question, setQuestion] = useState(initialQuestion);
+  const [referenceSql, setReferenceSql] = useState(initialReferenceSql);
+  const [explanation, setExplanation] = useState(initialExplanation);
+  const [category, setCategory] = useState<BenchmarkCategory>(initialCategory);
+  const [ordered, setOrdered] = useState(initialOrdered);
+  const [markVerified, setMarkVerified] = useState(initialMarkVerified);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+
+  const isDirty =
+    question !== initialQuestion ||
+    referenceSql !== initialReferenceSql ||
+    explanation !== initialExplanation ||
+    category !== initialCategory ||
+    ordered !== initialOrdered ||
+    markVerified !== initialMarkVerified;
+
+  const requestClose = () => {
+    if (saving) return;
+    if (isDirty) {
+      setConfirmDiscard(true);
+      return;
+    }
+    onClose();
+  };
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -215,33 +243,35 @@ function BenchmarkEditorDialog({
   };
 
   return (
-    <Dialog open onOpenChange={(open) => { if (!open && !saving) onClose(); }}>
-      <DialogContent className="max-w-2xl">
-        <DialogHeader className="px-5 py-3.5">
-          <DialogTitle>{benchmark ? "编辑在线金标" : "新建在线金标"}</DialogTitle>
-          <DialogDescription>
-            保存时会通过只读守卫并尝试实跑参考 SQL，在线回归将比对实时结果集而非 SQL 文本。
-          </DialogDescription>
-        </DialogHeader>
-        <form onSubmit={handleSubmit} className="flex min-h-0 flex-col">
-          <div className="max-h-[70vh] space-y-3 overflow-y-auto px-5 py-4">
-            {localError || error ? (
-              <p role="alert" className="rounded-md border border-danger/25 bg-dangersoft px-3 py-2 text-xs text-danger">
-                {localError ?? error}
-              </p>
-            ) : null}
+    <>
+      <Dialog open onOpenChange={(open) => { if (!open) requestClose(); }}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>{benchmark ? "编辑在线金标" : "新建在线金标"}</DialogTitle>
+            <DialogDescription>
+              保存时会通过只读守卫并尝试实跑参考 SQL，在线回归将比对实时结果集而非 SQL 文本。
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <DialogBody className="space-y-3">
+              {localError || error ? (
+                <p role="alert" className="rounded-md border border-danger/25 bg-dangersoft px-3 py-2 text-xs text-danger">
+                  {localError ?? error}
+                </p>
+              ) : null}
 
-            <div className="space-y-1.5">
-              <label htmlFor="bm-question" className="text-xs font-medium text-inksoft">
-                业务提问 *
-              </label>
-              <Input
-                id="bm-question"
-                value={question}
-                onChange={(e) => setQuestion(e.target.value)}
-                placeholder="例如：2025年10月各渠道的成交总额和订单笔数是多少？"
-              />
-            </div>
+              <div className="space-y-1.5">
+                <label htmlFor="bm-question" className="text-xs font-medium text-inksoft">
+                  业务提问 *
+                </label>
+                <Input
+                  id="bm-question"
+                  autoFocus
+                  value={question}
+                  onChange={(e) => setQuestion(e.target.value)}
+                  placeholder="例如：2025年10月各渠道的成交总额和订单笔数是多少？"
+                />
+              </div>
 
             <div className="space-y-1.5">
               <label htmlFor="bm-explanation" className="text-xs font-medium text-inksoft">
@@ -310,19 +340,35 @@ function BenchmarkEditorDialog({
                 直接标记为已核验金标
               </label>
             </div>
-          </div>
+            </DialogBody>
 
-          <DialogFooter className="px-5 py-3">
-            <Button type="button" variant="outline" size="sm" onClick={onClose} disabled={saving}>
-              取消
-            </Button>
-            <Button type="submit" size="sm" disabled={saving}>
-              {saving ? "校验并保存中…" : "保存金标"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+            <DialogFooter>
+              <Button type="button" variant="outline" size="sm" onClick={requestClose} disabled={saving}>
+                取消
+              </Button>
+              <Button type="submit" size="sm" disabled={saving}>
+                {saving ? "校验并保存中…" : "保存金标"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {confirmDiscard ? (
+        <ConfirmDialog
+          title="放弃未保存的修改？"
+          description="当前编辑的金标内容尚未保存，关闭后将丢失。"
+          confirmLabel="放弃并关闭"
+          cancelLabel="继续编辑"
+          variant="danger"
+          onConfirm={() => {
+            setConfirmDiscard(false);
+            onClose();
+          }}
+          onCancel={() => setConfirmDiscard(false)}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -605,13 +651,17 @@ export function DatasourceHealthPanel({
                     </div>
                     <p className="text-[11px] text-muted">{issue.detail}</p>
                     {issue.affectedTables.length > 0 ? (
-                      <p
-                        className="line-clamp-2 break-all font-mono text-[11px] text-inksoft"
-                        title={issue.affectedTables.join(", ")}
-                      >
-                        涉及表：{issue.affectedTables.slice(0, 6).join(", ")}
-                        {issue.affectedTables.length > 6 ? " 等" : ""}
-                      </p>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <p className="line-clamp-2 break-all font-mono text-[11px] text-inksoft">
+                            涉及表：{issue.affectedTables.slice(0, 6).join(", ")}
+                            {issue.affectedTables.length > 6 ? " 等" : ""}
+                          </p>
+                        </TooltipTrigger>
+                        <TooltipContent side="top" className="font-mono">
+                          {issue.affectedTables.join(", ")}
+                        </TooltipContent>
+                      </Tooltip>
                     ) : null}
                   </div>
                   {(() => {
@@ -637,20 +687,25 @@ export function DatasourceHealthPanel({
                 优先完善的核心表（按数据量与缺注释数排序）：
               </span>
               {health.readiness.priorityTables.slice(0, 6).map((pt) => (
-                <button
-                  key={pt.name}
-                  type="button"
-                  title={pt.comment ? `${pt.name} - ${pt.comment}` : pt.name}
-                  onClick={() => setAssistModal({ kind: "comments", tables: [pt.name] })}
-                  className="inline-flex max-w-[220px] items-center gap-1 rounded-full border border-line bg-subtle/60 px-2.5 py-0.5 text-[11px] text-ink transition-colors hover:border-brand hover:bg-brandsoft hover:text-brandtext"
-                >
-                  <span className="truncate font-mono font-medium">{pt.name}</span>
-                  {pt.missingComments > 0 ? (
-                    <span className="shrink-0 text-[10px] text-muted">
-                      缺{pt.missingComments}列注释
-                    </span>
-                  ) : null}
-                </button>
+                <Tooltip key={pt.name}>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      onClick={() => setAssistModal({ kind: "comments", tables: [pt.name] })}
+                      className="inline-flex max-w-[220px] items-center gap-1 rounded-full border border-line bg-subtle/60 px-2.5 py-0.5 text-[11px] text-ink transition-colors hover:border-brand hover:bg-brandsoft hover:text-brandtext"
+                    >
+                      <span className="truncate font-mono font-medium">{pt.name}</span>
+                      {pt.missingComments > 0 ? (
+                        <span className="shrink-0 text-[10px] text-muted">
+                          缺{pt.missingComments}列注释
+                        </span>
+                      ) : null}
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent side="top">
+                    {pt.comment ? `${pt.name} - ${pt.comment}` : pt.name}
+                  </TooltipContent>
+                </Tooltip>
               ))}
             </div>
           ) : null}
@@ -1144,7 +1199,7 @@ export function DatasourceHealthPanel({
           }}
         >
           <DialogContent className="max-w-lg">
-            <DialogHeader className="px-5 py-3.5">
+            <DialogHeader>
               <DialogTitle>大白话纠偏金标口径</DialogTitle>
               <DialogDescription>
                 无需修改 SQL，直接用自然语言告诉 AI 哪里不对，系统会自动重写参考 SQL 并重新查出新数字供您核对。
@@ -1159,26 +1214,29 @@ export function DatasourceHealthPanel({
                   instruction: refineInstruction.trim(),
                 });
               }}
-              className="space-y-3 px-5 py-4"
+              className="flex min-h-0 flex-1 flex-col overflow-hidden"
             >
-              <div className="rounded-md bg-subtle px-3 py-2 text-xs text-ink">
-                <div className="font-medium">{refineTarget.question}</div>
-                {refineTarget.explanation ? (
-                  <div className="mt-1 text-[11px] text-muted">{refineTarget.explanation}</div>
-                ) : null}
-              </div>
-              <div className="space-y-1.5">
-                <label htmlFor="refine-instruction" className="text-xs font-medium text-inksoft">
-                  纠偏要求 *
-                </label>
-                <Textarea
-                  id="refine-instruction"
-                  rows={3}
-                  value={refineInstruction}
-                  onChange={(e) => setRefineInstruction(e.target.value)}
-                  placeholder="例如：金额字段单位是分要除以 100，并且排除测试账号（is_test = 1）"
-                />
-              </div>
+              <DialogBody className="space-y-3">
+                <div className="rounded-md bg-subtle px-3 py-2 text-xs text-ink">
+                  <div className="font-medium">{refineTarget.question}</div>
+                  {refineTarget.explanation ? (
+                    <div className="mt-1 text-[11px] text-muted">{refineTarget.explanation}</div>
+                  ) : null}
+                </div>
+                <div className="space-y-1.5">
+                  <label htmlFor="refine-instruction" className="text-xs font-medium text-inksoft">
+                    纠偏要求 *
+                  </label>
+                  <Textarea
+                    id="refine-instruction"
+                    autoFocus
+                    rows={3}
+                    value={refineInstruction}
+                    onChange={(e) => setRefineInstruction(e.target.value)}
+                    placeholder="例如：金额字段单位是分要除以 100，并且排除测试账号（is_test = 1）"
+                  />
+                </div>
+              </DialogBody>
               <DialogFooter>
                 <Button
                   type="button"
