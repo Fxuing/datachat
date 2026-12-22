@@ -14,10 +14,20 @@ const user: SessionUser = {
   status: "active",
 };
 
-function renderShell(options?: { withTopbar?: boolean; initialEntry?: string }) {
+function renderShell(options?: {
+  withTopbar?: boolean;
+  initialEntry?: string;
+  unreadReplies?: number;
+}) {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => new Response(JSON.stringify({ notifications: [], unread: 0 }))),
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url === "/api/feedback/unread") {
+        return new Response(JSON.stringify({ unreadReplies: options?.unreadReplies ?? 0 }));
+      }
+      return new Response(JSON.stringify({ notifications: [], unread: 0 }));
+    }),
   );
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -88,5 +98,14 @@ describe("AppShell desktop sidebar collapse", () => {
     expect(guideLink).toHaveAttribute("target", "_blank");
     expect(guideLink).toHaveAttribute("rel", "noopener noreferrer");
     expect(guideLink).toHaveAttribute("aria-current", "page");
+  });
+
+  it("shows unread admin reply badge on the feedback menu item", async () => {
+    renderShell({ initialEntry: "/feedback", unreadReplies: 3 });
+
+    const feedbackLink = screen.getByRole("link", { name: /意见反馈/ });
+    expect(feedbackLink).toHaveAttribute("href", "/feedback");
+    expect(feedbackLink).toHaveAttribute("aria-current", "page");
+    expect(await screen.findByLabelText("3 条未读回复")).toHaveTextContent("3");
   });
 });

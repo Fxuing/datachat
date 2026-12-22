@@ -1222,3 +1222,90 @@ export const datasourceEvalResults = sqliteTable(
     ),
   ],
 );
+
+/** User feedback tickets (multi-turn conversations between users and admins). */
+export const userFeedback = sqliteTable(
+  "user_feedback",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    category: text("category", { enum: ["bug", "feature", "question", "other"] })
+      .notNull()
+      .default("bug"),
+    title: text("title").notNull(),
+    status: text("status", { enum: ["open", "in_progress", "resolved", "closed"] })
+      .notNull()
+      .default("open"),
+    lastMessageAt: integer("last_message_at").notNull(),
+    lastAdminReplyAt: integer("last_admin_reply_at"),
+    lastUserMessageAt: integer("last_user_message_at").notNull(),
+    userLastReadAt: integer("user_last_read_at").notNull(),
+    adminLastReadAt: integer("admin_last_read_at"),
+    messageCount: integer("message_count").notNull().default(1),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [
+    index("user_feedback_user_last_msg_idx").on(t.userId, t.lastMessageAt),
+    index("user_feedback_status_last_msg_idx").on(t.status, t.lastMessageAt),
+    index("user_feedback_last_msg_idx").on(t.lastMessageAt),
+    check(
+      "user_feedback_category_check",
+      sql`${t.category} in ('bug', 'feature', 'question', 'other')`,
+    ),
+    check(
+      "user_feedback_status_check",
+      sql`${t.status} in ('open', 'in_progress', 'resolved', 'closed')`,
+    ),
+  ],
+);
+
+/** Messages within a user feedback ticket. */
+export const userFeedbackMessages = sqliteTable(
+  "user_feedback_messages",
+  {
+    id: text("id").primaryKey(),
+    feedbackId: text("feedback_id")
+      .notNull()
+      .references(() => userFeedback.id, { onDelete: "cascade" }),
+    authorUserId: text("author_user_id").references(() => users.id, { onDelete: "set null" }),
+    authorRole: text("author_role", { enum: ["user", "admin"] }).notNull(),
+    content: text("content").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [
+    index("user_feedback_messages_feedback_idx").on(t.feedbackId, t.createdAt),
+    check("user_feedback_messages_role_check", sql`${t.authorRole} in ('user', 'admin')`),
+  ],
+);
+
+/** Files and screenshots attached to a user feedback message. */
+export const userFeedbackAttachments = sqliteTable(
+  "user_feedback_attachments",
+  {
+    id: text("id").primaryKey(),
+    feedbackId: text("feedback_id")
+      .notNull()
+      .references(() => userFeedback.id, { onDelete: "cascade" }),
+    messageId: text("message_id")
+      .notNull()
+      .references(() => userFeedbackMessages.id, { onDelete: "cascade" }),
+    uploaderUserId: text("uploader_user_id").references(() => users.id, { onDelete: "set null" }),
+    fileName: text("file_name").notNull(),
+    storageExt: text("storage_ext").notNull(),
+    mimeType: text("mime_type").notNull(),
+    isImage: integer("is_image").notNull().default(0),
+    sizeBytes: integer("size_bytes").notNull(),
+    sha256: text("sha256").notNull(),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [
+    index("user_feedback_attachments_feedback_idx").on(t.feedbackId, t.createdAt),
+    index("user_feedback_attachments_message_idx").on(t.messageId, t.createdAt),
+    index("user_feedback_attachments_uploader_idx").on(t.uploaderUserId),
+    check("user_feedback_attachments_is_image_check", sql`${t.isImage} in (0, 1)`),
+    check("user_feedback_attachments_size_check", sql`${t.sizeBytes} > 0`),
+  ],
+);

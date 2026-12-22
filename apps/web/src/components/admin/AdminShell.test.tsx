@@ -14,10 +14,18 @@ const admin: SessionUser = {
   status: "active",
 };
 
-function renderShell(path: string) {
+function renderShell(path: string, options?: { adminUnread?: number }) {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => new Response(JSON.stringify({ notifications: [], unread: 0 }))),
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url === "/api/feedback/unread") {
+        return new Response(
+          JSON.stringify({ unreadReplies: 0, adminUnread: options?.adminUnread ?? 0 }),
+        );
+      }
+      return new Response(JSON.stringify({ notifications: [], unread: 0 }));
+    }),
   );
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -67,5 +75,14 @@ describe("AdminShell", () => {
       "true",
     );
     expect(screen.getByRole("link", { name: "部门" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("shows the pending feedback badge on the admin feedback menu item", async () => {
+    renderShell("/admin/feedback", { adminUnread: 5 });
+
+    const link = screen.getByRole("link", { name: /用户反馈/ });
+    expect(link).toHaveAttribute("href", "/admin/feedback");
+    expect(link).toHaveAttribute("aria-current", "page");
+    expect(await screen.findByLabelText("5 条待处理反馈")).toHaveTextContent("5");
   });
 });

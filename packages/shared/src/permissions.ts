@@ -29,6 +29,7 @@ export const SYSTEM_PERMISSIONS = [
   "admin.settings",
   "admin.audit",
   "admin.ops",
+  "admin.feedback",
 ] as const;
 
 export const ALL_PERMISSIONS = [...FUNCTIONAL_PERMISSIONS, ...SYSTEM_PERMISSIONS] as const;
@@ -56,6 +57,7 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   "admin.settings": "系统设置",
   "admin.audit": "审计日志",
   "admin.ops": "运维",
+  "admin.feedback": "用户反馈",
 };
 
 export const PERMISSION_GROUPS = [

@@ -85,6 +85,7 @@ export type ApiError = z.infer<typeof apiErrorSchema>;
 
 export * from "./asr.js";
 export * from "./events.js";
+export * from "./feedback.js";
 export * from "./models.js";
 export * from "./permissions.js";
 export * from "./open-platform.js";

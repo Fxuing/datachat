@@ -46,6 +46,8 @@ import { opsRoutes } from "./routes/ops.js";
 import { createRetentionService, type RetentionService } from "./services/ops-retention.js";
 import { scheduledTaskRoutes } from "./routes/scheduled-tasks.js";
 import { notificationRoutes } from "./routes/notifications.js";
+import { feedbackRoutes } from "./routes/feedback.js";
+import { adminFeedbackRoutes } from "./routes/admin-feedback.js";
 import { memoryRoutes } from "./routes/memories.js";
 import { openV1Routes } from "./routes/open-v1.js";
 import { adminOpenPlatformRoutes } from "./routes/admin-open-platform.js";
@@ -338,6 +340,8 @@ export async function buildApp({
   await app.register(opsRoutes, { db, dataDir: config.dataDir, retention });
   await app.register(scheduledTaskRoutes, { db, scheduledTasks });
   await app.register(notificationRoutes, { db });
+  await app.register(feedbackRoutes, { db, config });
+  await app.register(adminFeedbackRoutes, { db, config });
   await app.register(memoryRoutes, { db });
 
   const openRateLimiter = new OpenRateLimiter();

@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   BookOpen,
@@ -10,14 +10,16 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  MessageSquareText,
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
   X,
   type LucideIcon,
 } from "lucide-react";
-import { logout, type SessionUser } from "../lib/api";
+import { getFeedbackUnread, logout, type SessionUser } from "../lib/api";
 import { useBranding } from "../lib/branding";
+import { queryKeys } from "../lib/query";
 import { cn } from "../lib/utils";
 import { BrandMark } from "./BrandMark";
 import { ChangePasswordDialog } from "./ChangePasswordDialog";
@@ -100,6 +102,13 @@ export function AppShell({
       navigate("/login", { replace: true });
     },
   });
+
+  const feedbackUnreadQuery = useQuery({
+    queryKey: queryKeys.feedbackUnread,
+    queryFn: getFeedbackUnread,
+    refetchInterval: 30_000,
+  });
+  const unreadReplies = feedbackUnreadQuery.data?.unreadReplies ?? 0;
 
   const initial = (user.displayName ?? user.username).slice(0, 1).toUpperCase();
   const inAdmin = location.pathname.startsWith("/admin");
@@ -204,6 +213,27 @@ export function AppShell({
         >
           <Brain className="h-4 w-4 shrink-0" />
           我的记忆
+        </Link>
+        <Link
+          to="/feedback"
+          aria-current={location.pathname.startsWith("/feedback") ? "page" : undefined}
+          className={cn(
+            "flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-[13px] transition-colors",
+            location.pathname.startsWith("/feedback")
+              ? "bg-brandsoft font-medium text-brandtext"
+              : "text-inksoft hover:bg-subtle hover:text-ink",
+          )}
+        >
+          <MessageSquareText className="h-4 w-4 shrink-0" />
+          <span className="truncate">意见反馈</span>
+          {unreadReplies > 0 ? (
+            <span
+              aria-label={`${unreadReplies} 条未读回复`}
+              className="ml-auto inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-semibold text-canvas"
+            >
+              {unreadReplies > 99 ? "99+" : unreadReplies}
+            </span>
+          ) : null}
         </Link>
         <Link
           to="/guide"

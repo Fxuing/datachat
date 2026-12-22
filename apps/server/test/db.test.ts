@@ -71,6 +71,9 @@ const APP_TABLES = [
   "skills",
   "sql_examples",
   "user_departments",
+  "user_feedback",
+  "user_feedback_attachments",
+  "user_feedback_messages",
   "user_memories",
   "user_memory_settings",
   "user_roles",
@@ -149,6 +152,17 @@ const INTEGRITY_INDEXES: Record<string, string[]> = {
   skill_files: ["skill_files_skill_path_unique", "skill_files_skill_idx"],
   sql_examples: ["sql_examples_datasource_idx", "sql_examples_source_run_idx"],
   user_departments: ["user_departments_department_idx"],
+  user_feedback: [
+    "user_feedback_user_last_msg_idx",
+    "user_feedback_status_last_msg_idx",
+    "user_feedback_last_msg_idx",
+  ],
+  user_feedback_attachments: [
+    "user_feedback_attachments_feedback_idx",
+    "user_feedback_attachments_message_idx",
+    "user_feedback_attachments_uploader_idx",
+  ],
+  user_feedback_messages: ["user_feedback_messages_feedback_idx"],
   user_roles: ["user_roles_role_idx"],
   run_events: [
     "run_events_conversation_seq_idx",
@@ -354,8 +368,8 @@ describe("database lifecycle", () => {
     expect(migrateDb(handle.db, { migrationsFolder: v0Dir })).toBe(1);
     insertRawUser(handle.sqlite, { id: "legacy-admin", username: "legacy", role: "admin" });
 
-    expect(migrateDb(handle.db)).toBe(33);
-    expect(migrateDb(handle.db)).toBe(33);
+    expect(migrateDb(handle.db)).toBe(34);
+    expect(migrateDb(handle.db)).toBe(34);
 
     expect(findUserByUsername(handle.db, "legacy")?.id).toBe("legacy-admin");
     expect(indexNames(handle.sqlite)).toContain("users_username_nocase_unique");
@@ -664,5 +678,63 @@ describe("data integrity constraints", () => {
       .prepare("select count(*) as count from skill_files where skill_id = ?")
       .get("sk1") as { count: number };
     expect(remaining.count).toBe(0);
+  });
+
+  it("enforces user_feedback checks and cascades deletion to messages and attachments", () => {
+    const { sqlite } = openDb();
+    insertRawUser(sqlite, { id: "u-fb", username: "fbuser" });
+    sqlite
+      .prepare(
+        `insert into user_feedback
+          (id, user_id, category, title, status, last_message_at, last_user_message_at, user_last_read_at, message_count, created_at, updated_at)
+         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run("fb1", "u-fb", "bug", "测试标题", "open", 1, 1, 1, 1, 1, 1);
+
+    expect(() =>
+      sqlite
+        .prepare(
+          `insert into user_feedback
+            (id, user_id, category, title, status, last_message_at, last_user_message_at, user_last_read_at, message_count, created_at, updated_at)
+           values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run("fb-bad-cat", "u-fb", "invalid", "标题", "open", 1, 1, 1, 1, 1, 1),
+    ).toThrow(/CHECK constraint failed/);
+
+    expect(() =>
+      sqlite
+        .prepare(
+          `insert into user_feedback
+            (id, user_id, category, title, status, last_message_at, last_user_message_at, user_last_read_at, message_count, created_at, updated_at)
+           values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run("fb-bad-status", "u-fb", "bug", "标题", "invalid", 1, 1, 1, 1, 1, 1),
+    ).toThrow(/CHECK constraint failed/);
+
+    sqlite
+      .prepare(
+        `insert into user_feedback_messages (id, feedback_id, author_user_id, author_role, content, created_at)
+         values (?, ?, ?, ?, ?, ?)`,
+      )
+      .run("fm1", "fb1", "u-fb", "user", "内容", 1);
+
+    sqlite
+      .prepare(
+        `insert into user_feedback_attachments
+          (id, feedback_id, message_id, uploader_user_id, file_name, storage_ext, mime_type, is_image, size_bytes, sha256, created_at)
+         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run("fa1", "fb1", "fm1", "u-fb", "a.png", "png", "image/png", 1, 100, "abc", 1);
+
+    sqlite.prepare("delete from user_feedback where id = ?").run("fb1");
+
+    const msgCount = sqlite
+      .prepare("select count(*) as count from user_feedback_messages where feedback_id = ?")
+      .get("fb1") as { count: number };
+    const attCount = sqlite
+      .prepare("select count(*) as count from user_feedback_attachments where feedback_id = ?")
+      .get("fb1") as { count: number };
+    expect(msgCount.count).toBe(0);
+    expect(attCount.count).toBe(0);
   });
 });

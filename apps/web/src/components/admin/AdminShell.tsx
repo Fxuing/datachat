@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   Activity,
@@ -11,6 +12,7 @@ import {
   Database,
   Gauge,
   Globe,
+  MessageSquareText,
   Mic,
   Plug,
   ScrollText,
@@ -22,7 +24,8 @@ import {
 } from "lucide-react";
 import { AppShell } from "../AppShell";
 import { Button } from "../ui/button";
-import type { SessionUser } from "../../lib/api";
+import { getFeedbackUnread, type SessionUser } from "../../lib/api";
+import { queryKeys } from "../../lib/query";
 
 interface AdminShellProps {
   user: SessionUser;
@@ -42,6 +45,7 @@ const ADMIN_LINKS = [
   { to: "/admin/skills", label: "技能管理", icon: BookOpen },
   { to: "/admin/mcp", label: "MCP 服务器", icon: Plug },
   { to: "/admin/open-platform", label: "开放平台", icon: Globe },
+  { to: "/admin/feedback", label: "用户反馈", icon: MessageSquareText },
   { to: "/admin/audit", label: "审计日志", icon: ScrollText },
   { to: "/admin/ops", label: "运维", icon: Activity },
 ];
@@ -66,6 +70,12 @@ export function AdminShell({ user, children }: AdminShellProps) {
   );
   const [accessOpen, setAccessOpen] = useState(accessActive);
   const AccessIcon = ACCESS_GROUP.icon;
+  const feedbackUnreadQuery = useQuery({
+    queryKey: queryKeys.feedbackUnread,
+    queryFn: getFeedbackUnread,
+    refetchInterval: 30_000,
+  });
+  const adminUnread = feedbackUnreadQuery.data?.adminUnread ?? 0;
 
   useEffect(() => {
     if (accessActive) setAccessOpen(true);
@@ -146,6 +156,7 @@ export function AdminShell({ user, children }: AdminShellProps) {
           {ADMIN_LINKS.map((item) => {
             const Icon = item.icon;
             const active = pathname === item.to || pathname.startsWith(`${item.to}/`);
+            const badgeCount = item.to === "/admin/feedback" ? adminUnread : 0;
             return (
               <Link
                 key={item.to}
@@ -154,7 +165,15 @@ export function AdminShell({ user, children }: AdminShellProps) {
                 className={itemClass(active)}
               >
                 <Icon className="h-4 w-4 shrink-0" />
-                {item.label}
+                <span className="truncate">{item.label}</span>
+                {badgeCount > 0 ? (
+                  <span
+                    aria-label={`${badgeCount} 条待处理反馈`}
+                    className="ml-auto inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-semibold text-canvas"
+                  >
+                    {badgeCount > 99 ? "99+" : badgeCount}
+                  </span>
+                ) : null}
               </Link>
             );
           })}

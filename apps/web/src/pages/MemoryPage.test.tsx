@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   clearMemories: vi.fn(),
   getMemorySettings: vi.fn(),
   updateMemorySettings: vi.fn(),
+  getFeedbackUnread: vi.fn(),
   listDatasources: vi.fn(),
 }));
 
@@ -54,6 +55,7 @@ beforeEach(() => {
     permissions: ["chat.use"], roles: [],
   });
   mocks.listConversations.mockResolvedValue({ items: [], nextCursor: null });
+  mocks.getFeedbackUnread.mockResolvedValue({ unreadReplies: 0 });
   mocks.listMemories.mockResolvedValue({
     memories: [memory], settings: { enabled: true, globalEnabled: true }, globalEnabled: true,
   });

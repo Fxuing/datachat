@@ -36,6 +36,7 @@ const mocks = vi.hoisted(() => ({
   listDatasources: vi.fn(),
   listConversations: vi.fn(),
   listNotifications: vi.fn(),
+  getFeedbackUnread: vi.fn(),
   listModels: vi.fn(),
   fetchMe: vi.fn(),
   logout: vi.fn(),
@@ -72,6 +73,7 @@ beforeEach(() => {
   mocks.listScheduledTasks.mockResolvedValue({ tasks: [task] });
   mocks.listConversations.mockResolvedValue({ items: [], nextCursor: null });
   mocks.listNotifications.mockResolvedValue({ notifications: [], unread: 0 });
+  mocks.getFeedbackUnread.mockResolvedValue({ unreadReplies: 0 });
   mocks.listDatasources.mockResolvedValue({
     datasources: [
       {

@@ -32,11 +32,13 @@ const McpPage = lazy(() => import("./pages/admin/McpPage"));
 const OpenPlatformPage = lazy(() => import("./pages/admin/OpenPlatformPage"));
 const DatasourcesPage = lazy(() => import("./pages/admin/DatasourcesPage"));
 const AuditPage = lazy(() => import("./pages/admin/AuditPage"));
+const FeedbackAdminPage = lazy(() => import("./pages/admin/FeedbackAdminPage"));
 const SettingsPage = lazy(() => import("./pages/admin/SettingsPage"));
 const OpsPage = lazy(() => import("./pages/admin/OpsPage"));
 const ScheduledTasksPage = lazy(() => import("./pages/ScheduledTasksPage"));
 const MemoryPage = lazy(() => import("./pages/MemoryPage"));
 const DashboardsPage = lazy(() => import("./pages/DashboardsPage"));
+const FeedbackPage = lazy(() => import("./pages/FeedbackPage"));
 const GuidePage = lazy(() => import("./pages/GuidePage"));
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -137,6 +139,22 @@ function AppRoutes() {
           element={
             <RequireAuth>
               <MemoryPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/feedback"
+          element={
+            <RequireAuth>
+              <FeedbackPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/feedback/:feedbackId"
+          element={
+            <RequireAuth>
+              <FeedbackPage />
             </RequireAuth>
           }
         />
@@ -249,6 +267,22 @@ function AppRoutes() {
           element={
             <RequireAdmin>
               <AuditPage />
+            </RequireAdmin>
+          }
+        />
+        <Route
+          path="/admin/feedback"
+          element={
+            <RequireAdmin>
+              <FeedbackAdminPage />
+            </RequireAdmin>
+          }
+        />
+        <Route
+          path="/admin/feedback/:feedbackId"
+          element={
+            <RequireAdmin>
+              <FeedbackAdminPage />
             </RequireAdmin>
           }
         />

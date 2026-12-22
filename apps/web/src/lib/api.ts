@@ -2,6 +2,8 @@ import {
   isPermission,
   type Column,
   type DatasourceInput,
+  type FeedbackCategory,
+  type FeedbackStatus,
   type OptionFieldSchema,
   type Permission,
   type PublicDriverDescriptor,
@@ -3586,5 +3588,237 @@ export function testAdminAsr(input: {
   return apiRequest("/api/admin/asr/test", {
     method: "POST",
     body: JSON.stringify(input),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// User Feedback
+// ---------------------------------------------------------------------------
+
+export interface FeedbackAttachmentItem {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  isImage: boolean;
+  sizeBytes: number;
+  createdAt: number;
+}
+
+export interface FeedbackMessageItem {
+  id: string;
+  feedbackId: string;
+  authorUserId: string | null;
+  authorRole: "user" | "admin";
+  authorName: string;
+  content: string;
+  attachments: FeedbackAttachmentItem[];
+  createdAt: number;
+}
+
+export interface FeedbackSummary {
+  id: string;
+  userId: string;
+  category: FeedbackCategory;
+  title: string;
+  status: FeedbackStatus;
+  messageCount: number;
+  attachmentCount: number;
+  hasUnreadReply: boolean;
+  lastMessageAt: number;
+  lastAdminReplyAt: number | null;
+  lastUserMessageAt: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface AdminFeedbackSummary extends FeedbackSummary {
+  username: string;
+  displayName: string | null;
+  hasUnreadForAdmin: boolean;
+}
+
+export interface FeedbackDetail extends FeedbackSummary {
+  messages: FeedbackMessageItem[];
+}
+
+export interface AdminFeedbackDetail extends AdminFeedbackSummary {
+  messages: FeedbackMessageItem[];
+}
+
+export interface AdminFeedbackStats {
+  open: number;
+  inProgress: number;
+  resolved: number;
+  closed: number;
+  unread: number;
+}
+
+export interface FeedbackUnreadResponse {
+  unreadReplies: number;
+  adminUnread?: number;
+}
+
+export interface FeedbackListFilters {
+  status?: FeedbackStatus;
+  category?: FeedbackCategory;
+  q?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface AdminFeedbackListFilters extends FeedbackListFilters {
+  userId?: string;
+  unreadOnly?: boolean;
+}
+
+function buildSearchParams(entries: Record<string, string | number | boolean | undefined>): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(entries)) {
+    if (value === undefined || value === "") continue;
+    params.set(key, String(value));
+  }
+  const qs = params.toString();
+  return qs ? `?${qs}` : "";
+}
+
+export function getFeedbackUnread(): Promise<FeedbackUnreadResponse> {
+  return apiRequest("/api/feedback/unread");
+}
+
+export function listMyFeedback(filters: FeedbackListFilters = {}): Promise<{
+  items: FeedbackSummary[];
+  total: number;
+  unreadReplies: number;
+}> {
+  const qs = buildSearchParams({
+    status: filters.status,
+    category: filters.category,
+    q: filters.q,
+    limit: filters.limit,
+    offset: filters.offset,
+  });
+  return apiRequest(`/api/feedback${qs}`);
+}
+
+export function getMyFeedback(id: string): Promise<{ feedback: FeedbackDetail }> {
+  return apiRequest(`/api/feedback/${encodeURIComponent(id)}`);
+}
+
+export function createFeedback(input: {
+  category: FeedbackCategory;
+  title: string;
+  content: string;
+  files?: File[];
+}): Promise<{ feedback: FeedbackDetail }> {
+  if (input.files && input.files.length > 0) {
+    const form = new FormData();
+    form.append("category", input.category);
+    form.append("title", input.title);
+    form.append("content", input.content);
+    for (const file of input.files) {
+      form.append("files", file, file.name);
+    }
+    return apiRequest("/api/feedback", { method: "POST", body: form });
+  }
+  return apiRequest("/api/feedback", {
+    method: "POST",
+    body: JSON.stringify({
+      category: input.category,
+      title: input.title,
+      content: input.content,
+    }),
+  });
+}
+
+export function replyMyFeedback(
+  id: string,
+  input: { content: string; files?: File[] },
+): Promise<{ feedback: FeedbackDetail; message: FeedbackMessageItem }> {
+  if (input.files && input.files.length > 0) {
+    const form = new FormData();
+    form.append("content", input.content);
+    for (const file of input.files) {
+      form.append("files", file, file.name);
+    }
+    return apiRequest(`/api/feedback/${encodeURIComponent(id)}/messages`, {
+      method: "POST",
+      body: form,
+    });
+  }
+  return apiRequest(`/api/feedback/${encodeURIComponent(id)}/messages`, {
+    method: "POST",
+    body: JSON.stringify({ content: input.content }),
+  });
+}
+
+export function feedbackAttachmentUrl(
+  attachmentId: string,
+  options?: { admin?: boolean; download?: boolean },
+): string {
+  const base = options?.admin
+    ? `/api/admin/feedback/attachments/${encodeURIComponent(attachmentId)}`
+    : `/api/feedback/attachments/${encodeURIComponent(attachmentId)}`;
+  return options?.download ? `${base}?download=1` : base;
+}
+
+export function listAdminFeedback(filters: AdminFeedbackListFilters = {}): Promise<{
+  items: AdminFeedbackSummary[];
+  total: number;
+  stats: AdminFeedbackStats;
+}> {
+  const qs = buildSearchParams({
+    status: filters.status,
+    category: filters.category,
+    userId: filters.userId,
+    q: filters.q,
+    unreadOnly: filters.unreadOnly ? "1" : undefined,
+    limit: filters.limit,
+    offset: filters.offset,
+  });
+  return apiRequest(`/api/admin/feedback${qs}`);
+}
+
+export function getAdminFeedback(id: string): Promise<{ feedback: AdminFeedbackDetail }> {
+  return apiRequest(`/api/admin/feedback/${encodeURIComponent(id)}`);
+}
+
+export function replyAdminFeedback(
+  id: string,
+  input: { content: string; status?: FeedbackStatus; files?: File[] },
+): Promise<{ feedback: AdminFeedbackDetail; message: FeedbackMessageItem }> {
+  if (input.files && input.files.length > 0) {
+    const form = new FormData();
+    form.append("content", input.content);
+    if (input.status) form.append("status", input.status);
+    for (const file of input.files) {
+      form.append("files", file, file.name);
+    }
+    return apiRequest(`/api/admin/feedback/${encodeURIComponent(id)}/messages`, {
+      method: "POST",
+      body: form,
+    });
+  }
+  return apiRequest(`/api/admin/feedback/${encodeURIComponent(id)}/messages`, {
+    method: "POST",
+    body: JSON.stringify({
+      content: input.content,
+      ...(input.status ? { status: input.status } : {}),
+    }),
+  });
+}
+
+export function updateAdminFeedbackStatus(
+  id: string,
+  status: FeedbackStatus,
+): Promise<{ feedback: AdminFeedbackDetail }> {
+  return apiRequest(`/api/admin/feedback/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ status }),
+  });
+}
+
+export function deleteAdminFeedback(id: string): Promise<void> {
+  return apiRequest(`/api/admin/feedback/${encodeURIComponent(id)}`, {
+    method: "DELETE",
   });
 }

@@ -15,6 +15,7 @@
 | 定时任务、扫描、通知、隐藏会话 | [定时任务](scheduled-tasks.md) |
 | 报告与公开分享投影 | [报告与分享](reports-shares.md) |
 | 开放平台、API Key、行级身份透传、远程 MCP 与 Webhook | [开放平台](open-platform.md) |
+| 用户反馈、多轮工单、防恶意附件上传与未读徽标 | [用户反馈](feedback.md) |
 
 ## 维护参考
 
