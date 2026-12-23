@@ -1,9 +1,14 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import type { RunEvent } from "@datachat/shared";
+import type { RunEvent, RunEventsPollItem, RunEventsPollResponse } from "@datachat/shared";
 import type { Db } from "../db/client.js";
 import { findRun, findOwnedRun, markRun } from "../db/repositories/runs.js";
-import { appendRunEvent, listRunEventsAfter } from "../db/repositories/run-events.js";
+import {
+  appendRunEvent,
+  findRunEvent,
+  getMaxRunEventSeq,
+  listRunEventsAfter,
+} from "../db/repositories/run-events.js";
 import { deleteRunFeedback, upsertRunFeedback } from "../db/repositories/run-feedback.js";
 import type { LiveRunEvent } from "../agent/event-bus.js";
 import type { RuntimeManager } from "../agent/runtime.js";
@@ -18,6 +23,24 @@ export interface RunRouteOptions {
 
 const idParamsSchema = z.object({ id: z.string().uuid() });
 const lastEventIdSchema = z.object({ after: z.coerce.number().int().nonnegative().optional() });
+const pollEventsQuerySchema = z.object({
+  after: z.coerce.number().int().nonnegative().optional(),
+  limit: z.coerce.number().int().min(1).max(500).default(200),
+});
+
+const POLL_RUN_STATUSES = new Set<RunEventsPollResponse["status"]>([
+  "queued",
+  "running",
+  "ok",
+  "error",
+  "aborted",
+]);
+
+function normalizePollRunStatus(value: string): RunEventsPollResponse["status"] {
+  return POLL_RUN_STATUSES.has(value as RunEventsPollResponse["status"])
+    ? (value as RunEventsPollResponse["status"])
+    : "running";
+}
 
 function error(code: string, message: string) {
   return { error: { code, message } };
@@ -113,6 +136,69 @@ export async function runRoutes(app: FastifyInstance, opts: RunRouteOptions): Pr
         }
       }
       return reply.code(204).send();
+    },
+  );
+
+  app.get(
+    "/api/runs/:id/events",
+    { preHandler: app.requirePermission("chat.use") },
+    async (request, reply) => {
+      const params = idParamsSchema.safeParse(request.params);
+      const query = pollEventsQuerySchema.safeParse(request.query);
+      if (!params.success || !query.success) {
+        return reply.code(400).send(error("VALIDATION", "参数不合法"));
+      }
+      const run = findOwnedRun(opts.db, params.data.id, request.user!.sub);
+      if (!run) {
+        return reply.code(404).send(error("NOT_FOUND", "运行不存在"));
+      }
+
+      const after = parseLastEventId(request);
+      const rows = listRunEventsAfter(opts.db, run.id, after, query.data.limit + 1);
+      const hasMore = rows.length > query.data.limit;
+      const pageRows = hasMore ? rows.slice(0, query.data.limit) : rows;
+
+      const events: RunEventsPollItem[] = [];
+      let lastSeq = after;
+      for (const row of pageRows) {
+        if (row.seq > lastSeq) lastSeq = row.seq;
+        const parsed = persistedEvent(row);
+        if (!parsed) continue;
+        events.push({ seq: parsed.seq, event: parsed.event });
+      }
+
+      const current = findRun(opts.db, run.id);
+      const status = normalizePollRunStatus(current?.status ?? run.status);
+      const isTerminal = status === "ok" || status === "error" || status === "aborted";
+      const hasRunEnd = events.some((item) => item.event.type === "run_end");
+      if (
+        isTerminal &&
+        !hasMore &&
+        !hasRunEnd &&
+        !findRunEvent(opts.db, run.id, "run_end") &&
+        after <= getMaxRunEventSeq(opts.db, run.id)
+      ) {
+        lastSeq += 1;
+        events.push({
+          seq: lastSeq,
+          event: {
+            type: "run_end",
+            payload: current?.error ? { status, error: current.error } : { status },
+          },
+        });
+      }
+
+      const done = !hasMore && (isTerminal || events.some((item) => item.event.type === "run_end"));
+      reply.header("Cache-Control", "no-store");
+      const response: RunEventsPollResponse = {
+        runId: run.id,
+        status,
+        events,
+        lastSeq,
+        hasMore,
+        done,
+      };
+      return response;
     },
   );
 

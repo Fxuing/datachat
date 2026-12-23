@@ -60,14 +60,29 @@ export function findRunEvent(
     .get();
 }
 
+/** Highest persisted sequence number for a run, or 0 if none exist yet. */
+export function getMaxRunEventSeq(db: Db, runId: string): number {
+  const row = db
+    .select({ maxSeq: sql<number | null>`max(${runEvents.seq})` })
+    .from(runEvents)
+    .where(eq(runEvents.runId, runId))
+    .get();
+  return Number(row?.maxSeq ?? 0);
+}
+
 /** Replay support: everything after the client's `Last-Event-ID`. */
-export function listRunEventsAfter(db: Db, runId: string, seq: number): RunEventRow[] {
-  return db
+export function listRunEventsAfter(
+  db: Db,
+  runId: string,
+  seq: number,
+  limit?: number,
+): RunEventRow[] {
+  const query = db
     .select()
     .from(runEvents)
     .where(and(eq(runEvents.runId, runId), gt(runEvents.seq, seq)))
-    .orderBy(runEvents.seq)
-    .all();
+    .orderBy(runEvents.seq);
+  return limit !== undefined ? query.limit(limit).all() : query.all();
 }
 
 /**

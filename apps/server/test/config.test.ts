@@ -232,4 +232,18 @@ describe("loadConfig", () => {
     expect(includeFiles).toContain("agent/prompts/**");
     expect(includeFiles).toContain("agent/skills/**");
   });
+
+  it("parses CORS_ORIGINS as trimmed non-empty origins", () => {
+    const defaults = loadConfig({ APP_SECRET: validSecret });
+    expect(defaults.corsOrigins).toEqual([]);
+    const configured = loadConfig({
+      APP_SECRET: validSecret,
+      CORS_ORIGINS: " https://localhost , capacitor://localhost ,, ionic://localhost ",
+    });
+    expect(configured.corsOrigins).toEqual([
+      "https://localhost",
+      "capacitor://localhost",
+      "ionic://localhost",
+    ]);
+  });
 });

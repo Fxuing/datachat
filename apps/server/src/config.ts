@@ -84,6 +84,8 @@ const envSchema = z
     ),
     /** Comma-separated browser origins explicitly trusted for CSRF checks (proxy/TLS terminations). */
     APP_ORIGIN: z.preprocess(emptyToUndefined, z.string().optional()),
+    /** Comma-separated browser or mobile shell origins allowed for cross-origin Bearer API calls. */
+    CORS_ORIGINS: z.preprocess(emptyToUndefined, z.string().optional()),
     ADMIN_USERNAME: z
       .string()
       .trim()
@@ -298,6 +300,8 @@ export interface AppConfig {
   asrTimeoutMs?: number;
   /** Normalized trusted origins from `APP_ORIGIN`, e.g. https://chat.example.com. */
   appOrigins: string[];
+  /** Allowed cross-origin mobile/H5 origins from `CORS_ORIGINS` (e.g. https://localhost, capacitor://localhost). */
+  corsOrigins?: string[];
   adminUsername: string;
   adminPassword?: string;
   isProduction: boolean;
@@ -396,6 +400,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     asrMaxDurationSeconds: parsed.ASR_MAX_DURATION_SECONDS,
     asrTimeoutMs: parsed.ASR_TIMEOUT_MS,
     appOrigins: (parsed.APP_ORIGIN ?? "")
+      .split(",")
+      .map((value) => value.trim())
+      .filter(Boolean),
+    corsOrigins: (parsed.CORS_ORIGINS ?? "")
       .split(",")
       .map((value) => value.trim())
       .filter(Boolean),

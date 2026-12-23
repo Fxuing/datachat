@@ -362,3 +362,17 @@ export const runEventSchema = z.discriminatedUnion("type", [
 ]);
 export type RunEvent = z.infer<typeof runEventSchema>;
 export type RunEventType = RunEvent["type"];
+
+export interface RunEventsPollItem {
+  seq: number;
+  event: RunEvent;
+}
+
+export interface RunEventsPollResponse {
+  runId: string;
+  status: "queued" | "running" | "ok" | "error" | "aborted";
+  events: RunEventsPollItem[];
+  lastSeq: number;
+  hasMore: boolean;
+  done: boolean;
+}

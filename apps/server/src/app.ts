@@ -2,8 +2,8 @@ import path from "node:path";
 import Fastify, { type FastifyInstance } from "fastify";
 import { healthRoutes } from "./routes/health.js";
 import { brandingRoutes } from "./routes/branding.js";
-import { authRoutes } from "./routes/auth.js";
-import { registerAuthGuards } from "./auth/guard.js";
+import { authRoutes, isBearerAuthMode } from "./routes/auth.js";
+import { extractBearerToken, registerAuthGuards, SESSION_COOKIE } from "./auth/guard.js";
 import { createSessionSigner } from "./auth/jwt.js";
 import { adminUserRoutes } from "./routes/admin-users.js";
 import { adminDepartmentRoutes } from "./routes/admin-departments.js";
@@ -111,6 +111,26 @@ export function normalizeOrigin(value: string): string | null {
   }
 }
 
+/**
+ * Normalize an origin for mobile/H5 CORS allowlisting.
+ * Node's `URL.origin` evaluates to `"null"` for non-special schemes like
+ * `capacitor:` and `ionic:`, so reconstruct those explicitly.
+ */
+export function normalizeCorsOrigin(value: string): string | null {
+  try {
+    const url = new URL(value);
+    if (url.protocol === "http:" || url.protocol === "https:") {
+      return url.origin;
+    }
+    if ((url.protocol === "capacitor:" || url.protocol === "ionic:") && url.host) {
+      return `${url.protocol}//${url.host.toLowerCase()}`;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 function hostWithScheme(host: string, scheme: string): string {
   const normalized = host.trim().toLowerCase();
   const defaultPort = scheme === "https" ? ":443" : ":80";
@@ -175,10 +195,53 @@ export async function buildApp({
   const trustedOrigins = new Set(
     config.appOrigins.map((value) => normalizeOrigin(value)).filter((value): value is string => Boolean(value)),
   );
+  const allowedCorsOrigins = new Set(
+    (config.corsOrigins ?? [])
+      .map((value) => normalizeCorsOrigin(value))
+      .filter((value): value is string => Boolean(value)),
+  );
+
+  if (allowedCorsOrigins.size > 0) {
+    app.addHook("onRequest", async (request, reply) => {
+      const rawOrigin =
+        typeof request.headers.origin === "string" ? request.headers.origin : undefined;
+      if (!rawOrigin) return;
+      const normalized = normalizeCorsOrigin(rawOrigin);
+      if (!normalized || !allowedCorsOrigins.has(normalized)) return;
+
+      reply.header("Access-Control-Allow-Origin", rawOrigin);
+      reply.header("Vary", "Origin");
+      reply.header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+      reply.header(
+        "Access-Control-Allow-Headers",
+        "Content-Type, Authorization, X-Auth-Mode, Last-Event-ID",
+      );
+      reply.header("Access-Control-Max-Age", "600");
+
+      if (request.method === "OPTIONS") {
+        return reply.code(204).send();
+      }
+    });
+  }
+
   app.addHook("preHandler", async (request, reply) => {
     if (request.method === "GET" || request.method === "HEAD" || request.method === "OPTIONS") return;
     // Open Platform endpoints authenticate strictly via Bearer / X-API-Key, never session cookies.
     if (request.url.startsWith("/api/open/")) return;
+    const hasSessionCookie = Boolean(request.cookies[SESSION_COOKIE]);
+    // Pure Bearer requests do not carry ambient session cookies and cannot suffer cookie CSRF.
+    if (!hasSessionCookie && extractBearerToken(request)) return;
+    if (
+      !hasSessionCookie &&
+      request.method === "POST" &&
+      request.url.split("?")[0] === "/api/auth/login" &&
+      isBearerAuthMode(request)
+    ) {
+      const loginCandidate = request.headers.origin ?? request.headers.referer;
+      if (!loginCandidate) return;
+      const loginCorsOrigin = normalizeCorsOrigin(loginCandidate);
+      if (loginCorsOrigin && allowedCorsOrigins.has(loginCorsOrigin)) return;
+    }
     const candidate = request.headers.origin ?? request.headers.referer;
     if (!candidate) return;
     const origin = normalizeOrigin(candidate);

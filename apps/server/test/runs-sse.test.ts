@@ -11,6 +11,7 @@ import { migrateDb } from "../src/db/migrate.js";
 import { createConversation } from "../src/db/repositories/conversations.js";
 import { insertDatasource } from "../src/db/repositories/datasources.js";
 import { replaceGrants } from "../src/db/repositories/grants.js";
+import { createRole, setUserRoles } from "../src/db/repositories/roles.js";
 import { appendRunEvent } from "../src/db/repositories/run-events.js";
 import { createRun, findRun, markRun } from "../src/db/repositories/runs.js";
 import { insertUser } from "../src/db/repositories/users.js";
@@ -386,6 +387,168 @@ describe("run routes", () => {
         payload: { rating: 5 },
       });
       expect(response.statusCode).toBe(400);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("polls run events incrementally with pagination and no-store caching", async () => {
+    const runId = createTestRun();
+    append(runId, "run_start", { startedAt: 1 });
+    append(runId, "text_delta", { text: "a" });
+    append(runId, "text_delta", { text: "b" });
+    append(runId, "run_end", { status: "ok" });
+    markRun(db, runId, { status: "ok", endedAt: Date.now() });
+
+    const app = await makeApp();
+    try {
+      const page1 = await app.inject({
+        method: "GET",
+        url: `/api/runs/${runId}/events?after=0&limit=2`,
+        cookies: { dc_session: cookie },
+      });
+      expect(page1.statusCode).toBe(200);
+      expect(page1.headers["cache-control"]).toBe("no-store");
+      expect(page1.json()).toEqual({
+        runId,
+        status: "ok",
+        events: [
+          { seq: 1, event: { type: "run_start", payload: { startedAt: 1 } } },
+          { seq: 2, event: { type: "text_delta", payload: { text: "a" } } },
+        ],
+        lastSeq: 2,
+        hasMore: true,
+        done: false,
+      });
+
+      const page2 = await app.inject({
+        method: "GET",
+        url: `/api/runs/${runId}/events?after=2&limit=2`,
+        cookies: { dc_session: cookie },
+      });
+      expect(page2.statusCode).toBe(200);
+      expect(page2.json()).toEqual({
+        runId,
+        status: "ok",
+        events: [
+          { seq: 3, event: { type: "text_delta", payload: { text: "b" } } },
+          { seq: 4, event: { type: "run_end", payload: { status: "ok" } } },
+        ],
+        lastSeq: 4,
+        hasMore: false,
+        done: true,
+      });
+
+      const page3 = await app.inject({
+        method: "GET",
+        url: `/api/runs/${runId}/events?after=4&limit=2`,
+        cookies: { dc_session: cookie },
+      });
+      expect(page3.statusCode).toBe(200);
+      expect(page3.json()).toEqual({
+        runId,
+        status: "ok",
+        events: [],
+        lastSeq: 4,
+        hasMore: false,
+        done: true,
+      });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("emits one synthetic run_end when polling a terminal run without persisted run_end", async () => {
+    const runId = createTestRun();
+    append(runId, "run_start", { startedAt: 1 });
+    markRun(db, runId, { status: "error", endedAt: Date.now(), error: "boom" });
+
+    const app = await makeApp();
+    try {
+      const first = await app.inject({
+        method: "GET",
+        url: `/api/runs/${runId}/events?after=0`,
+        cookies: { dc_session: cookie },
+      });
+      expect(first.statusCode).toBe(200);
+      expect(first.json()).toEqual({
+        runId,
+        status: "error",
+        events: [
+          { seq: 1, event: { type: "run_start", payload: { startedAt: 1 } } },
+          { seq: 2, event: { type: "run_end", payload: { status: "error", error: "boom" } } },
+        ],
+        lastSeq: 2,
+        hasMore: false,
+        done: true,
+      });
+
+      const second = await app.inject({
+        method: "GET",
+        url: `/api/runs/${runId}/events?after=2`,
+        cookies: { dc_session: cookie },
+      });
+      expect(second.statusCode).toBe(200);
+      expect(second.json()).toEqual({
+        runId,
+        status: "error",
+        events: [],
+        lastSeq: 2,
+        hasMore: false,
+        done: true,
+      });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("enforces ownership and chat.use permission on run event polling", async () => {
+    const runId = createTestRun();
+    const otherId = randomUUID();
+    insertUser(db, {
+      id: otherId,
+      username: "bob",
+      passwordHash: await hashPassword("bob-pass-123"),
+      role: "user",
+      createdAt: Date.now(),
+    });
+    const otherCookie = await createSessionSigner(testConfig.appSecret).sign({
+      sub: otherId,
+      username: "bob",
+      role: "user",
+    });
+    const noChatRole = createRole(db, { name: "no_chat", permissions: [] });
+    setUserRoles(db, otherId, [noChatRole.id]);
+
+    const thirdId = randomUUID();
+    insertUser(db, {
+      id: thirdId,
+      username: "carol",
+      passwordHash: await hashPassword("carol-pass-123"),
+      role: "user",
+      createdAt: Date.now(),
+    });
+    const thirdCookie = await createSessionSigner(testConfig.appSecret).sign({
+      sub: thirdId,
+      username: "carol",
+      role: "user",
+    });
+
+    const app = await makeApp();
+    try {
+      const forbidden = await app.inject({
+        method: "GET",
+        url: `/api/runs/${runId}/events`,
+        cookies: { dc_session: otherCookie },
+      });
+      expect(forbidden.statusCode).toBe(403);
+
+      const notFound = await app.inject({
+        method: "GET",
+        url: `/api/runs/${runId}/events`,
+        cookies: { dc_session: thirdCookie },
+      });
+      expect(notFound.statusCode).toBe(404);
     } finally {
       await app.close();
     }

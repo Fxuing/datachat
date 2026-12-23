@@ -9,7 +9,7 @@ import { listRolesForUser } from "../db/repositories/roles.js";
 import { listUserDepartments, listUserDepartmentRows } from "../db/repositories/departments.js";
 import { resolveUserAccess } from "../auth/access.js";
 import { hashPassword, verifyPassword } from "../auth/password.js";
-import { SESSION_COOKIE } from "../auth/guard.js";
+import { extractBearerToken, SESSION_COOKIE } from "../auth/guard.js";
 import type { SessionSigner } from "../auth/jwt.js";
 import { safeRecordAuditEvent } from "../services/audit.js";
 
@@ -25,6 +25,15 @@ export interface AuthRouteOptions {
  */
 const DUMMY_PASSWORD_HASH =
   "$argon2id$v=19$m=19456,t=2,p=1$NysYmsmDtseTJhNPHSzxyg$2dP3ZASJhU4UT7T2Qf3Hc4OxO+3iD9MbbBwMVco2e3k";
+
+const SESSION_TTL_SECONDS = 12 * 60 * 60;
+
+/** True when the client explicitly asks for Bearer token delivery via X-Auth-Mode. */
+export function isBearerAuthMode(request: FastifyRequest): boolean {
+  const raw = request.headers["x-auth-mode"];
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  return typeof value === "string" && value.trim().toLowerCase() === "bearer";
+}
 
 function setSessionCookie(
   reply: FastifyReply,
@@ -42,7 +51,7 @@ function setSessionCookie(
     sameSite: "lax",
     secure,
     path: "/",
-    maxAge: 12 * 60 * 60,
+    maxAge: SESSION_TTL_SECONDS,
   });
 }
 
@@ -91,6 +100,14 @@ export async function authRoutes(app: FastifyInstance, opts: AuthRouteOptions): 
         targetUserId: user.id,
         ip: request.ip,
       });
+      if (isBearerAuthMode(request)) {
+        reply.header("Cache-Control", "no-store");
+        return {
+          user: toPublicUser(user),
+          accessToken: token,
+          expiresIn: SESSION_TTL_SECONDS,
+        };
+      }
       setSessionCookie(reply, config, request, token);
       return { user: toPublicUser(user) };
     },
@@ -159,7 +176,10 @@ export async function authRoutes(app: FastifyInstance, opts: AuthRouteOptions): 
         role: user.role,
         tv: nextTokenVersion,
       });
-      setSessionCookie(reply, config, request, token);
+      const useBearer = Boolean(extractBearerToken(request)) || isBearerAuthMode(request);
+      if (!useBearer) {
+        setSessionCookie(reply, config, request, token);
+      }
 
       safeRecordAuditEvent(db, {
         actorUserId: user.id,
@@ -172,6 +192,10 @@ export async function authRoutes(app: FastifyInstance, opts: AuthRouteOptions): 
           passwordChanged: true,
         },
       });
+      if (useBearer) {
+        reply.header("Cache-Control", "no-store");
+        return { ok: true, accessToken: token, expiresIn: SESSION_TTL_SECONDS };
+      }
       return { ok: true };
     },
   );

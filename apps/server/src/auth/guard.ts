@@ -7,6 +7,14 @@ import { findUserById } from "../db/repositories/users.js";
 
 export const SESSION_COOKIE = "dc_session";
 
+/** Extract a Bearer token from the Authorization header, if present. */
+export function extractBearerToken(request: FastifyRequest): string | undefined {
+  const raw = request.headers.authorization;
+  if (typeof raw !== "string") return undefined;
+  const match = raw.trim().match(/^Bearer\s+(\S+)$/i);
+  return match ? match[1] : undefined;
+}
+
 /** 403 body for a missing permission; shared by `requirePermission` and handler-level gates. */
 export function permissionDeniedBody(permission: Permission) {
   return {
@@ -30,7 +38,8 @@ export function registerAuthGuards(app: FastifyInstance, opts: AuthGuardOptions)
   app.decorateRequest("access", undefined);
 
   app.decorate("authenticate", async (request, reply) => {
-    const token = request.cookies[SESSION_COOKIE];
+    const bearerToken = extractBearerToken(request);
+    const token = bearerToken ?? request.cookies[SESSION_COOKIE];
     if (!token) {
       return reply.code(401).send({ error: { code: "AUTH_REQUIRED", message: "请先登录" } });
     }

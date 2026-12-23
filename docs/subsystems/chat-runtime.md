@@ -13,7 +13,7 @@
 | 视觉截图桥接 | 挂起 `capture_visual`、下发瞬态截图指令、接收浏览器回传 | [`visual-capture-bridge.ts`](../../apps/server/src/agent/visual-capture-bridge.ts)、[`capture-visual.ts`](../../apps/server/src/agent/tools/capture-visual.ts)、[`visual-captures.ts`](../../apps/server/src/routes/visual-captures.ts) |
 | 附件解析与存储 | 校验并解析 Word/PDF/文本/图片、按需渲染 PDF 页图、注入本轮上下文与视觉图 | [`attachment-parser.ts`](../../apps/server/src/services/attachment-parser.ts)、[`attachment-store.ts`](../../apps/server/src/services/attachment-store.ts)、[`attachment-context.ts`](../../apps/server/src/agent/attachment-context.ts)、[`attachments.ts` 工具](../../apps/server/src/agent/tools/attachments.ts) |
 | 回放 | 按序号读取 `run_events` | [`run-events.ts`](../../apps/server/src/db/repositories/run-events.ts) |
-| SSE | 先回放再订阅、保活、清理 | [`runs.ts`](../../apps/server/src/routes/runs.ts) |
+| SSE / 增量轮询 | 先回放再订阅、保活、清理；以及供受限网关降级的增量轮询 `GET /api/runs/:id/events` | [`runs.ts`](../../apps/server/src/routes/runs.ts) |
 | Web 消费端 | 重连并合并实时/历史状态 | [`useRunStream.ts`](../../apps/web/src/hooks/useRunStream.ts) |
 | 建议追问 | 按需生成并缓存 `runs.suggestions_json` | [`suggestions.ts`](../../apps/server/src/services/suggestions.ts)、[`runs.ts`](../../apps/server/src/routes/runs.ts) |
 
@@ -26,7 +26,7 @@
 3. 第一轮时，`createConversationSession()` 解析模型、物化技能/资源、构建工具上下文并创建 Pi 会话。该会话会保留给后续轮次。
 4. 每次 prompt 前，runtime 把 `toolContext.runId` 设为当前 run。这样工具写入的 artifact/审计/事件属于本轮，而不是某个被捕获的旧 run。
 5. `EventBridge` 订阅 Pi 事件，把支持的事件映射成 `RunEvent`（对连续 `text_delta` / `thinking_delta` 默认按 80ms / 512 字符短窗口合批），先追加持久化到 `run_events`，再发布到事件总线。
-6. SSE 端点（`GET /api/runs/:id/stream`）校验归属，按 `Last-Event-ID`/`after` 回放事件，然后订阅实时事件。保活消息防止代理关闭空闲连接。
+6. SSE 端点（`GET /api/runs/:id/stream`）校验归属，按 `Last-Event-ID`/`after` 回放事件，然后订阅实时事件。保活消息防止代理关闭空闲连接。当代理或移动警务网关不支持长连接 SSE 时，客户端可降级到增量轮询端点 `GET /api/runs/:id/events?after=<seq>&limit=<n>`（支持 `Last-Event-ID` 与 `after`，`limit` 范围 `1..500` 默认 `200`，响应头固定 `Cache-Control: no-store`），返回 `{ runId, status, events, lastSeq, hasMore, done }`；分页拉取完后若 run 已进入终止态且库中缺失 `run_end`、同时 `after <= maxPersistedSeq`，则补发一条合成 `run_end` 并推进 `lastSeq`，避免重复合成。轮询客户端不计入活跃 SSE 视口，`capture_visual` 会按 `NO_ACTIVE_VIEWPORT` 自动降级而不会阻塞队列。
 7. 进入终止状态时，runtime 写入 `runs.status`、`endedAt`、用量/错误，并发出最终的 `run_end`；随后释放队列，并可能触发记忆提取。
 
 ## 契约

@@ -13,6 +13,7 @@ export const testConfig: AppConfig = {
   logLevel: "silent",
   siliconflowBaseUrl: "https://api.siliconflow.cn/v1",
   appOrigins: [],
+  corsOrigins: [],
   adminUsername: "admin",
   isProduction: false,
   queryMaxRows: 1000,

@@ -23,7 +23,10 @@ export default defineConfig(({ mode }) => {
     envDir: rootDir,
     plugins: [react()],
     resolve: {
-      alias: { "@datachat/shared": path.resolve(rootDir, "packages/shared/src/index.ts") },
+      alias: {
+        "@datachat/shared": path.resolve(rootDir, "packages/shared/src/index.ts"),
+        "@datachat/client-core": path.resolve(rootDir, "packages/client-core/src/index.ts"),
+      },
     },
     server: {
       port: webPort,

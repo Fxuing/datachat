@@ -6,6 +6,7 @@ export default defineConfig({
     alias: {
       "@datachat/datasource-sdk": path.resolve("packages/datasource-sdk/src/index.ts"),
       "@datachat/shared": path.resolve("packages/shared/src/index.ts"),
+      "@datachat/client-core": path.resolve("packages/client-core/src/index.ts"),
     },
   },
   test: {
