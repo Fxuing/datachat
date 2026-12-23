@@ -143,6 +143,10 @@ jobs:
             dockerfile: deploy/Dockerfile
             target: web
             image: datachat-web
+          - name: mobile
+            dockerfile: deploy/Dockerfile
+            target: mobile
+            image: datachat-mobile
           - name: sandbox
             dockerfile: deploy/Dockerfile.sandbox
             target: ""

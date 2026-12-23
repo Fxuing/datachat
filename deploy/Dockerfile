@@ -21,8 +21,10 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY apps/server/package.json apps/server/package.json
 COPY apps/web/package.json apps/web/package.json
+COPY apps/mobile/package.json apps/mobile/package.json
 COPY packages/datasource-sdk/package.json packages/datasource-sdk/package.json
 COPY packages/shared/package.json packages/shared/package.json
+COPY packages/client-core/package.json packages/client-core/package.json
 
 RUN --mount=type=cache,id=pnpm-build-store,target=/pnpm/store \
     pnpm install --frozen-lockfile
@@ -30,6 +32,7 @@ RUN --mount=type=cache,id=pnpm-build-store,target=/pnpm/store \
 COPY . .
 RUN pnpm --filter @datachat/datasource-sdk build \
     && pnpm --filter @datachat/shared build \
+    && pnpm --filter @datachat/client-core build \
     && pnpm -r build
 
 # ---------- local fallback prod-deps (skipped by BuildKit when SERVER_BASE_IMAGE is external) ----------
@@ -48,8 +51,10 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/server/package.json apps/server/package.json
 COPY apps/web/package.json apps/web/package.json
+COPY apps/mobile/package.json apps/mobile/package.json
 COPY packages/datasource-sdk/package.json packages/datasource-sdk/package.json
 COPY packages/shared/package.json packages/shared/package.json
+COPY packages/client-core/package.json packages/client-core/package.json
 
 RUN --mount=type=cache,id=pnpm-prod-store,target=/pnpm/store \
     pnpm install --prod --frozen-lockfile --filter @datachat/server...
@@ -97,3 +102,9 @@ FROM nginx:1.27-alpine AS web
 
 COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/apps/web/dist /usr/share/nginx/html
+
+# ---------- mobile ----------
+FROM nginx:1.27-alpine AS mobile
+
+COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/apps/mobile/dist /usr/share/nginx/html

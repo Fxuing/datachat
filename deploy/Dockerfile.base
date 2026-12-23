@@ -21,8 +21,10 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/server/package.json apps/server/package.json
 COPY apps/web/package.json apps/web/package.json
+COPY apps/mobile/package.json apps/mobile/package.json
 COPY packages/datasource-sdk/package.json packages/datasource-sdk/package.json
 COPY packages/shared/package.json packages/shared/package.json
+COPY packages/client-core/package.json packages/client-core/package.json
 
 RUN --mount=type=cache,id=pnpm-prod-store,target=/pnpm/store \
     pnpm install --prod --frozen-lockfile --filter @datachat/server...

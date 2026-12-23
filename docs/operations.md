@@ -55,7 +55,7 @@
 
 ## Docker Compose 部署
 
-单机默认部署由 `server`（Node + Pi SDK + SQLite）和 `web`（nginx 托管 SPA 并反代 `/api`）组成；如需启用 Python 代码分析或技能脚本执行，可按需开启 `sandbox` profile（无网络隔离容器）：
+单机默认部署由 `server`（Node + Pi SDK + SQLite）、`web`（PC 端 nginx 托管 SPA 并反代 `/api`）和 `mobile`（移动端 H5 nginx 托管 SPA 并反代 `/api`）组成；如需启用 Python 代码分析或技能脚本执行，可按需开启 `sandbox` profile（无网络隔离容器）：
 
 ```bash
 cp deploy/env.example .env
@@ -74,26 +74,26 @@ docker compose --profile sandbox up -d --build
 仓库已内置两条镜像发布 workflow，支持 `linux/amd64` + `linux/arm64` 双架构增量分层发布：
 
 - **服务端生产依赖基础镜像（[`docker-base.yml`](../.github/workflows/docker-base.yml) + [`deploy/Dockerfile.base`](../deploy/Dockerfile.base)）**：仅包含 `@datachat/server` 生产依赖（剔除前端与开发测试依赖，使用 `COPY --chown=node:node` 避免 OverlayFS 双倍拷贝），按 [`deploy/base-hash.sh`](../deploy/base-hash.sh) 生成内容哈希标签 `datachat-server-base:deps-<hash>`。仅在 `pnpm-lock.yaml`、`package.json` 或 `Dockerfile.base` 变更时自动重建。
-- **应用镜像（[`docker.yml`](../.github/workflows/docker.yml) + [`deploy/Dockerfile`](../deploy/Dockerfile) + [`deploy/Dockerfile.sandbox`](../deploy/Dockerfile.sandbox)）**：推送版本标签（如 `git tag v0.2.0 && git push origin v0.2.0`）或在 GitHub Actions 手动运行 **Docker Images** workflow 时，`prepare-base` 作业会自动复用（或在缺失时补建）对应 `deps-<hash>` 基础镜像，并并行构建发布 `datachat-server`、`datachat-web` 与 `datachat-sandbox`；业务代码变更时 `datachat-server` 只叠加约 2–5 MB 的编译产物层，线上 `docker compose pull` 自动复用底层依赖缓存。
-- **GitHub Container Registry（GHCR，零配置默认开启）**：自动推送至 `ghcr.io/<owner>/datachat-server-base`、`ghcr.io/<owner>/datachat-server`、`ghcr.io/<owner>/datachat-web` 与 `ghcr.io/<owner>/datachat-sandbox`。
+- **应用镜像（[`docker.yml`](../.github/workflows/docker.yml) + [`deploy/Dockerfile`](../deploy/Dockerfile) + [`deploy/Dockerfile.sandbox`](../deploy/Dockerfile.sandbox)）**：推送版本标签（如 `git tag v0.2.0 && git push origin v0.2.0`）或在 GitHub Actions 手动运行 **Docker Images** workflow 时，`prepare-base` 作业会自动复用（或在缺失时补建）对应 `deps-<hash>` 基础镜像，并并行构建发布 `datachat-server`、`datachat-web`、`datachat-mobile` 与 `datachat-sandbox`；业务代码变更时 `datachat-server` 只叠加约 2–5 MB 的编译产物层，线上 `docker compose pull` 自动复用底层依赖缓存。
+- **GitHub Container Registry（GHCR，零配置默认开启）**：自动推送至 `ghcr.io/<owner>/datachat-server-base`、`ghcr.io/<owner>/datachat-server`、`ghcr.io/<owner>/datachat-web`、`ghcr.io/<owner>/datachat-mobile` 与 `ghcr.io/<owner>/datachat-sandbox`。
 - **Docker Hub（可选双推）**：在 GitHub 仓库的 `Settings → Secrets and variables → Actions` 中添加两个 Secret：
   - `DOCKERHUB_USERNAME`：你的 Docker Hub 用户名
   - `DOCKERHUB_TOKEN`：在 Docker Hub 账号安全页创建的 Access Token（Read & Write 权限）
-  配置完成后，同一套 workflow 会自动同时推送到 `docker.io/<DOCKERHUB_USERNAME>/datachat-server-base`、`datachat-server`、`datachat-web` 与 `datachat-sandbox`。
+  配置完成后，同一套 workflow 会自动同时推送到 `docker.io/<DOCKERHUB_USERNAME>/datachat-server-base`、`datachat-server`、`datachat-web`、`datachat-mobile` 与 `datachat-sandbox`。
 - **本地源码构建**：执行 `docker compose up -d --build` 无需配置外部基础镜像，`SERVER_BASE_IMAGE` 默认回退到 `deploy/Dockerfile` 内的本地 `runtime-base` 阶段；如启用 `sandbox` profile，同时构建 `deploy/Dockerfile.sandbox`。
 
 ### 使用离线/预构建镜像
 
 ```bash
 # 构建机导出（如需沙盒一并加上 datachat-sandbox:<tag>）
-docker save datachat-server:<tag> datachat-web:<tag> datachat-sandbox:<tag> | gzip -1 > datachat-images-<tag>.tar.gz
+docker save datachat-server:<tag> datachat-web:<tag> datachat-mobile:<tag> datachat-sandbox:<tag> | gzip -1 > datachat-images-<tag>.tar.gz
 
 # 目标服务器加载并启动
 docker load -i datachat-images-<tag>.tar.gz
 mkdir -p /opt/datachat && cd /opt/datachat
 cp /path/to/docker-compose.yml .
 cp /path/to/deploy/env.example .env
-# 编辑 .env 中的 DATACHAT_VERSION=<tag>、APP_SECRET、ADMIN_PASSWORD、APP_ORIGIN、WEB_PORT
+# 编辑 .env 中的 DATACHAT_VERSION=<tag>、APP_SECRET、ADMIN_PASSWORD、APP_ORIGIN、WEB_PORT、MOBILE_PORT（APK/跨域 H5 按需设置 CORS_ORIGINS）
 docker compose up -d
 ```
 

@@ -10,8 +10,10 @@ pnpm-lock.yaml
 pnpm-workspace.yaml
 apps/server/package.json
 apps/web/package.json
+apps/mobile/package.json
 packages/datasource-sdk/package.json
 packages/shared/package.json
+packages/client-core/package.json
 "
 
 hash_stdin() {

@@ -29,7 +29,7 @@
     "web": {
       "root": "apps/web",
       "framework": "vite",
-      "buildCommand": "pnpm --filter @datachat/datasource-sdk build && pnpm --filter @datachat/shared build && pnpm --filter @datachat/web build",
+      "buildCommand": "pnpm --filter @datachat/datasource-sdk build && pnpm --filter @datachat/shared build && pnpm --filter @datachat/client-core build && pnpm --filter @datachat/web build",
       "rewrites": [
         {
           "source": "/(.*)",
